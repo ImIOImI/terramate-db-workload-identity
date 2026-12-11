@@ -30,6 +30,7 @@ with **no database password anywhere in the service**:
 
 ```text
 service/
+  appproject.yaml               AppProject tmdb-services: what every service may deploy, and where
   applicationset.yaml           one ApplicationSet: every service/*/kustomize/<env> -> that env's spoke
   orders-api/
     src/                        Go service + Dockerfile + VERSION
@@ -119,6 +120,22 @@ sequenceDiagram
 - The DB security group admits 5432 only from the spoke's cluster security
   group (hubspoke's nodes, and so their pods, carry it).
 
+## ArgoCD: one AppProject for every service
+
+`service/appproject.yaml` defines `tmdb-services`, the project every
+Application from `service/applicationset.yaml` runs under. It is generic,
+not per service:
+
+| Rule | Why |
+|---|---|
+| Sources: this repo only | The project can't be used to deploy anything else |
+| Destinations: any registered spoke, any namespace, **except** the hub (`https://kubernetes.default.svc`) and `kube-*`, `argocd`, `default` | Services deploy onto spokes into their own namespaces; platform namespaces and the hub's ArgoCD are off limits |
+| No cluster-scoped resources | Namespaces come from each service's `infra/<env>/workload` stack, so Argo never creates or deletes one; no CRDs, ClusterRoles or webhooks |
+| `ResourceQuota` / `LimitRange` denied | Capacity stays with the platform |
+
+A new service needs no project change: its `kustomize/<env>` directories are
+picked up by the ApplicationSet and land in the same project.
+
 ## IAM: this project is walled off from hubspoke
 
 Each account has **this project's own** state bucket and deploy role, created
@@ -155,8 +172,9 @@ below). `components/account-bootstrap/roles.tm.hcl` is the full policy.
 ## Prerequisites
 
 - terramate-eks-hubspoke applied for the env (its spoke cluster), and this
-  repo's `service/applicationset.yaml` applied to its hub's ArgoCD once
-  (`kubectl apply -n argocd -f service/applicationset.yaml`): the platform's
+  repo's `service/appproject.yaml` and `service/applicationset.yaml` applied to
+  its hub's ArgoCD once
+  (`kubectl apply -f service/appproject.yaml -f service/applicationset.yaml`): the platform's
   onboarding step.
 - The same account ids in `config.tm.hcl` as in hubspoke's.
 - Terramate `0.17.x` (CI: `0.17.4`), OpenTofu `1.13.9`, AWS CLI.

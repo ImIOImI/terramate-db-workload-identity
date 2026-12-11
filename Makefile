@@ -27,7 +27,7 @@ deploy: ## make deploy ENV=dev  (bootstrap applied first; see README)
 
 # ── MiniStack: the whole thing on hubspoke's local ci-dev spoke ─────────────
 HUBSPOKE_REPO ?= https://github.com/ImIOImI/terramate-eks-hubspoke.git
-HUBSPOKE_REF  ?= ffd962c764a1503f0e3ef2d05b52197b91d697c8
+HUBSPOKE_REF  ?= 5e39fdb455bdc8a7c1efa9eb90f266a3dbb3ddae
 export MINISTACK_IMAGE ?= ministackorg/ministack:1.6.1
 
 ci: ci-up ci-spoke ci-bootstrap ci-image ci-deploy ci-argo ci-test ## everything, from cold (~25 min)
@@ -39,8 +39,9 @@ ci-spoke: ## hubspoke's ci-hub (ArgoCD) + ci-dev spoke, from a pinned checkout i
 	./make/ci-spoke.sh "$(HUBSPOKE_REPO)" "$(HUBSPOKE_REF)"
 
 # Local-only targets skip Terramate's git safeguards: a PR checkout is a merge
-# commit, and nothing here touches real environments.
-ci-bootstrap ci-deploy: export TM_DISABLE_SAFEGUARDS = git
+# commit, the pinned hubspoke checkout is behind its main by design, and
+# nothing here touches real environments.
+ci-spoke ci-bootstrap ci-deploy: export TM_DISABLE_SAFEGUARDS = git
 
 ci-bootstrap: ## this project's IAM + state bucket in the ci-dev account
 	terramate script run --tags env-ci-dev:bootstrap deploy
@@ -51,7 +52,7 @@ ci-image: ## build the app into the ci-dev k3s; in-cluster MiniStack Service
 ci-deploy: ## db + workload stacks, as tmdb-deploy
 	terramate script run --tags env-ci-dev --no-tags bootstrap deploy
 
-ci-argo: ## onboard service/applicationset.yaml onto the ci-hub ArgoCD (APPSET_REVISION, default: current branch)
+ci-argo: ## onboard service/appproject.yaml + applicationset.yaml onto the ci-hub ArgoCD (APPSET_REVISION, default: current branch)
 	./make/ci-argo.sh
 
 ci-test: ## end-to-end checks (make/e2e.sh)

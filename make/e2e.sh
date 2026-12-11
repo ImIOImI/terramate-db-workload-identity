@@ -51,6 +51,37 @@ for _ in $(seq 1 60); do [[ $(app_state) == Synced/Healthy ]] && break; sleep 10
   KUBECONFIG=$hub_kc kubectl -n argocd get application orders-api-ci-dev -o yaml | sed -n '/^status:/,$p' | head -60
 }
 
+project=$(KUBECONFIG=$hub_kc kubectl -n argocd get application orders-api-ci-dev -o jsonpath='{.spec.project}' 2>/dev/null || true)
+[[ $project == tmdb-services ]] && pass "runs in AppProject tmdb-services" || fail "AppProject is '$project'"
+
+# The project refuses destinations outside the services' own namespaces on spokes.
+spoke_server=$(KUBECONFIG=$hub_kc kubectl -n argocd get application orders-api-ci-dev -o jsonpath='{.spec.destination.server}' 2>/dev/null || true)
+expect_project_refuses() { # $1 = what, $2 = server, $3 = namespace
+  local name="e2e-forbidden-$RANDOM" msg=""
+  KUBECONFIG=$hub_kc kubectl apply -f - >/dev/null <<YAML
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: { name: $name, namespace: argocd }
+spec:
+  project: tmdb-services
+  source:
+    repoURL: https://github.com/ImIOImI/terramate-db-workload-identity.git
+    targetRevision: HEAD
+    path: service/orders-api/kustomize/ci-dev
+  destination: { server: "$2", namespace: "$3" }
+YAML
+  for _ in $(seq 1 12); do
+    msg=$(KUBECONFIG=$hub_kc kubectl -n argocd get application "$name" \
+      -o jsonpath='{range .status.conditions[?(@.type=="InvalidSpecError")]}{.message}{end}' 2>/dev/null || true)
+    [[ -n $msg ]] && break; sleep 5
+  done
+  KUBECONFIG=$hub_kc kubectl -n argocd delete application "$name" --wait=false >/dev/null 2>&1 || true
+  [[ $msg == *"do not match any of the allowed destinations"* ]] && pass "$1" || fail "$1 (condition: '${msg:-none}')"
+}
+expect_project_refuses "project refuses kube-system on a spoke"   "$spoke_server" kube-system
+expect_project_refuses "project refuses the argocd namespace"     "$spoke_server" argocd
+expect_project_refuses "project refuses the hub cluster itself"   https://kubernetes.default.svc orders-api
+
 # Everything below talks to the spoke as tmdb-deploy, through its own access entry.
 export KUBECONFIG
 KUBECONFIG=$(./make/kubeconfig.sh "$CLUSTER" "$ACCT" "arn:aws:iam::$ACCT:role/tmdb-deploy")
