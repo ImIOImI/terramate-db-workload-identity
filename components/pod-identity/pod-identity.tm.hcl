@@ -10,7 +10,13 @@ generate_hcl "_tmgen-pod-identity.tf" {
           Effect    = "Allow"
           Principal = { Service = "pods.eks.amazonaws.com" }
           Action    = ["sts:AssumeRole", "sts:TagSession"]
-          Condition = { StringEquals = { "aws:SourceAccount" = component.input.account.value.account_id } }
+          # Session tags Pod Identity sets: only this cluster/namespace/ServiceAccount may use the role.
+          Condition = { StringEquals = {
+            "aws:SourceAccount"                         = component.input.account.value.account_id
+            "aws:RequestTag/eks-cluster-name"           = component.input.account.value.cluster_name
+            "aws:RequestTag/kubernetes-namespace"       = component.input.namespace.value
+            "aws:RequestTag/kubernetes-service-account" = component.input.service_account.value
+          } }
         }]
       })
     }
