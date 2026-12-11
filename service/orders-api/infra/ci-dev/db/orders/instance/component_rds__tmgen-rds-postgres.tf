@@ -3,20 +3,9 @@
 data "aws_eks_cluster" "target" {
   name = "tmhs-eks-ci-dev"
 }
-data "aws_subnets" "private" {
-  tags = {
-    "kubernetes.io/role/internal-elb" = "1"
-  }
-  filter {
-    name = "vpc-id"
-    values = [
-      data.aws_eks_cluster.target.vpc_config[0].vpc_id,
-    ]
-  }
-}
 resource "aws_db_subnet_group" "this" {
   name       = "tmdb-ci-dev-orders"
-  subnet_ids = data.aws_subnets.private.ids
+  subnet_ids = data.aws_eks_cluster.target.vpc_config[0].subnet_ids
 }
 resource "aws_security_group" "db" {
   description = "PostgreSQL access for pods on tmhs-eks-ci-dev"

@@ -4,19 +4,10 @@ generate_hcl "_tmgen-rds-postgres.tf" {
       name = component.input.cluster_name.value
     }
 
-    data "aws_subnets" "private" {
-      filter {
-        name   = "vpc-id"
-        values = [data.aws_eks_cluster.target.vpc_config[0].vpc_id]
-      }
-      tags = {
-        "kubernetes.io/role/internal-elb" = "1"
-      }
-    }
-
+    # The cluster's own subnets: hubspoke builds it on its private subnets.
     resource "aws_db_subnet_group" "this" {
       name       = component.input.identifier.value
-      subnet_ids = data.aws_subnets.private.ids
+      subnet_ids = data.aws_eks_cluster.target.vpc_config[0].subnet_ids
     }
 
     resource "aws_security_group" "db" {

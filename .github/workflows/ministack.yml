@@ -67,6 +67,10 @@ jobs:
           set +e
           docker ps -a
           docker logs ministack 2>&1 | tail -150
+          (export AWS_ACCESS_KEY_ID=000000000098 AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1 AWS_ENDPOINT_URL=http://localhost:4566
+           aws eks describe-cluster --name tmhs-eks-ci-dev --query cluster.resourcesVpcConfig
+           aws ec2 describe-subnets --query 'Subnets[].[SubnetId,VpcId,CidrBlock,AvailabilityZone]' --output text
+           aws rds describe-db-subnet-groups --output json | head -40)
           export KUBECONFIG=$(./make/kubeconfig.sh tmhs-eks-ci-dev 000000000098)
           kubectl get pods -A -o wide
           kubectl get events -A --sort-by=.lastTimestamp | tail -40

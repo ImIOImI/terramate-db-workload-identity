@@ -250,8 +250,8 @@ clusters. The bootstrap stack goes last, with admin credentials.
   validate` on every stack and the full MiniStack apply. Check `engine_version`
   (`17.6`) is offered in your region:
   `aws rds describe-db-engine-versions --engine postgres --engine-version 17.6`.
-- **hubspoke resources are looked up by name** (cluster, VPC, private subnets
-  tagged `kubernetes.io/role/internal-elb=1`), so a plan needs the spoke to
-  exist. Outputs-sharing is used only inside this repo.
+- **hubspoke resources are looked up by name**: the cluster, and from it the
+  VPC, private subnets and cluster security group, so a plan needs the spoke
+  to exist. Outputs-sharing is used only inside this repo.
 - **MiniStack divergences** (Pod Identity credentials, RDS-managed master
   password) are listed in [`MINISTACK.md`](MINISTACK.md).
