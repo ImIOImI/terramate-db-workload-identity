@@ -1,0 +1,31 @@
+# The AppProject every service in this repo deploys under
+# (service/applicationset.yaml). Generic on purpose: any service, any spoke,
+# its own namespaces, nothing cluster-scoped.
+#
+#   - source: this repo only
+#   - destination: any registered spoke, never the hub itself, and never
+#     platform namespaces
+#   - no cluster-scoped resources: namespaces come from each service's
+#     infra/<env>/workload stack, so Argo never creates or deletes one
+#   - quotas and limits stay with the platform
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tmdb-services
+  namespace: argocd
+spec:
+  description: Services from terramate-db-workload-identity (service/*/kustomize/<env>)
+  sourceRepos:
+    - https://github.com/ImIOImI/terramate-db-workload-identity.git
+  destinations:
+    - { server: "*", namespace: "*" }
+    - { server: "!https://kubernetes.default.svc", namespace: "*" }
+    - { server: "*", namespace: "!kube-*" }
+    - { server: "*", namespace: "!argocd" }
+    - { server: "*", namespace: "!default" }
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - { group: "", kind: ResourceQuota }
+    - { group: "", kind: LimitRange }
+  orphanedResources:
+    warn: true

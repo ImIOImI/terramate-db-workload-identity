@@ -3,7 +3,10 @@
 # A hub only knows its own spokes, so the infra hub deploys dev/prd and the
 # local ci-hub deploys ci-dev.
 #
-# Onboarding (platform side, once per hub): kubectl apply -n argocd -f this file.
+# Every Application lands in the tmdb-services AppProject (appproject.yaml).
+#
+# Onboarding (platform side, once per hub):
+#   kubectl apply -f service/appproject.yaml -f service/applicationset.yaml
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -28,7 +31,7 @@ spec:
     metadata:
       name: "{{ index .path.segments 1 }}-{{ .metadata.labels.env }}"
     spec:
-      project: default
+      project: tmdb-services
       source:
         repoURL: https://github.com/ImIOImI/terramate-db-workload-identity.git
         targetRevision: main

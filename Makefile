@@ -51,7 +51,7 @@ ci-image: ## build the app into the ci-dev k3s; in-cluster MiniStack Service
 ci-deploy: ## db + workload stacks, as tmdb-deploy
 	terramate script run --tags env-ci-dev --no-tags bootstrap deploy
 
-ci-argo: ## onboard service/applicationset.yaml onto the ci-hub ArgoCD (APPSET_REVISION, default: current branch)
+ci-argo: ## onboard service/appproject.yaml + applicationset.yaml onto the ci-hub ArgoCD (APPSET_REVISION, default: current branch)
 	./make/ci-argo.sh
 
 ci-test: ## end-to-end checks (make/e2e.sh)
