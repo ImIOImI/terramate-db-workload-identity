@@ -10,9 +10,10 @@ check: ## CI: generated code and stack ids are up to date
 	./make/seed-ids.sh --check
 	git diff --exit-code
 
-validate: ## offline tofu validate of every stack
+validate: ## offline tofu validate + tofu test (mocked providers) of every stack
 	terramate run -- tofu init -backend=false -input=false
 	terramate run -- tofu validate
+	terramate run -- tofu test
 
 fmt:
 	tofu fmt -recursive

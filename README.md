@@ -112,8 +112,11 @@ sequenceDiagram
   RDS-->>Pod: ok: role allows rds-db:connect on dbuser:<resource-id>/orders_api
 ```
 
-- `components/pod-identity`: the role (trusted by `pods.eks.amazonaws.com`,
-  carrying the `tmdb-pod-boundary`) and the `aws_eks_pod_identity_association`.
+- `components/pod-identity`: the role (trusted by `pods.eks.amazonaws.com`
+  only for this cluster, namespace and ServiceAccount via Pod Identity session
+  tags, carrying the `tmdb-pod-boundary`) and the
+  `aws_eks_pod_identity_association`. The service namespace is created after
+  the association, so no pod is admitted before it can get credentials.
 - `components/db-access-policy`: `rds:DescribeDBInstances` on the one
   instance, `rds-db:connect` on exactly `dbuser:<resource-id>/orders_api`.
 - `components/db-iam-users`: a Kubernetes Job, itself on Pod Identity, reads

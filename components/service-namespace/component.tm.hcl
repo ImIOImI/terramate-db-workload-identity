@@ -10,4 +10,9 @@ define "component" {
     type        = string
     description = "namespace name"
   }
+  input "depends_on" {
+    type        = any
+    description = "resource addresses the namespace waits for; pods admitted before their Pod Identity association exists never get credentials"
+    default     = []
+  }
 }
