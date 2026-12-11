@@ -136,7 +136,7 @@ define bundle stack "users" {
       account              = global.accounts[bundle.environment.id]
       namespace            = "${global.project_prefix}-${bundle.environment.id}-${bundle.input.name.value}-db-admin"
       service_account      = "db-admin"
-      permissions_boundary = global.accounts[bundle.environment.id].pod_boundary_arn
+      permissions_boundary = global.accounts[bundle.environment.id].db_admin_boundary_arn
       namespace_resource   = "kubernetes_namespace_v1.db_admin"
     }
   }

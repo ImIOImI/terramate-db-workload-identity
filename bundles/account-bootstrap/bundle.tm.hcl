@@ -39,6 +39,7 @@ define bundle stack "bootstrap" {
       env             = bundle.environment.id
       prefix          = global.project_prefix
       platform_prefix = global.hubspoke_prefix
+      project         = "terramate-db-workload-identity"
     }
   }
 
