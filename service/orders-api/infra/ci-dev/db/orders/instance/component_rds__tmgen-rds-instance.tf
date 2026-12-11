@@ -23,10 +23,14 @@ resource "aws_db_instance" "this" {
   deletion_protection                 = false
   engine                              = "postgres"
   engine_version                      = "17.6"
+  final_snapshot_identifier           = null
   iam_database_authentication_enabled = true
   identifier                          = "tmdb-ci-dev-orders"
   instance_class                      = "db.t4g.micro"
+  max_allocated_storage               = 50
+  multi_az                            = false
   password                            = random_password.master.result
+  performance_insights_enabled        = false
   publicly_accessible                 = false
   skip_final_snapshot                 = true
   storage_encrypted                   = true

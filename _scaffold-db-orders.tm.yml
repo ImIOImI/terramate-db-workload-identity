@@ -1,6 +1,11 @@
 # postgres-db BundleInstance: orders-api's database, one RDS PostgreSQL per
 # spoke environment, under service/orders-api/infra/<env>/db/orders.
-#   ci-dev -> MiniStack (real Postgres container); see MINISTACK.md
+#
+# `size` picks a preset from components/rds-postgres (xs, s, m, l, xl);
+# `overrides` changes single fields on top of it. Sizes grow toward prd:
+#   ci-dev -> xs  (MiniStack; real Postgres container)
+#   dev    -> s   (the default)
+#   prd    -> m   (Multi-AZ, Performance Insights, deletion protection)
 apiVersion: terramate.io/cli/v1
 kind: BundleInstance
 metadata:
@@ -12,11 +17,13 @@ spec:
     name: orders
     iam_users: ["orders_api"]
     engine_version: "17.6"
+    size: s
 environments:
+  ci-dev:
+    inputs:
+      size: xs
   dev:
     inputs: {}
   prd:
     inputs:
-      backup_retention_days: 7
-  ci-dev:
-    inputs: {}
+      size: m

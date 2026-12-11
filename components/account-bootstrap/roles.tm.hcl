@@ -115,6 +115,7 @@ generate_hcl "_tmgen-deploy-role.tf" {
             Resource = [
               "arn:aws:rds:${let.region}:${let.acct}:db:${let.named}",
               "arn:aws:rds:${let.region}:${let.acct}:subgrp:${let.named}",
+              "arn:aws:rds:${let.region}:${let.acct}:snapshot:${let.named}",
               "arn:aws:rds:${let.region}:${let.acct}:pg:default*",
               "arn:aws:rds:${let.region}:${let.acct}:og:default*",
             ]

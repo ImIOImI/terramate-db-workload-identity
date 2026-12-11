@@ -1,6 +1,6 @@
 define "bundle" "metadata" {
   class       = "postgres-db"
-  version     = "0.1.0"
+  version     = "0.2.0"
   name        = "PostgreSQL database"
   description = "RDS PostgreSQL with IAM auth on a hubspoke spoke, plus the rds_iam login roles workloads use. Fanned out per environment."
 }
@@ -29,20 +29,19 @@ define "bundle" {
     description = "PostgreSQL engine version"
     default     = "17.6"
   }
-  input "instance_class" {
+  input "size" {
     type        = string
-    description = "RDS instance class"
-    default     = "db.t4g.micro"
+    description = "t-shirt size from components/rds-postgres (xs, s, m, l, xl)"
+    default     = "s"
+    prompt {
+      text    = "Database size:"
+      options = ["xs", "s", "m", "l", "xl"]
+    }
   }
-  input "allocated_storage" {
-    type        = number
-    description = "storage in GiB"
-    default     = 20
-  }
-  input "backup_retention_days" {
-    type        = number
-    description = "automated backup retention"
-    default     = 1
+  input "overrides" {
+    type        = any
+    description = "per-field overrides on top of the size (keys as in components/rds-postgres `sizes`)"
+    default     = {}
   }
   input "admin_image" {
     type        = string
@@ -70,14 +69,13 @@ define bundle stack "instance" {
   component "rds" {
     source = "/components/rds-postgres"
     inputs {
-      identifier            = "${global.project_prefix}-${bundle.environment.id}-${bundle.input.name.value}"
-      db_name               = bundle.input.name.value
-      cluster_name          = global.accounts[bundle.environment.id].cluster_name
-      engine_version        = bundle.input.engine_version.value
-      instance_class        = bundle.input.instance_class.value
-      allocated_storage     = bundle.input.allocated_storage.value
-      backup_retention_days = bundle.input.backup_retention_days.value
-      local                 = global.accounts[bundle.environment.id].endpoint != ""
+      identifier     = "${global.project_prefix}-${bundle.environment.id}-${bundle.input.name.value}"
+      db_name        = bundle.input.name.value
+      cluster_name   = global.accounts[bundle.environment.id].cluster_name
+      engine_version = bundle.input.engine_version.value
+      size           = bundle.input.size.value
+      overrides      = bundle.input.overrides.value
+      local          = global.accounts[bundle.environment.id].endpoint != ""
     }
   }
 

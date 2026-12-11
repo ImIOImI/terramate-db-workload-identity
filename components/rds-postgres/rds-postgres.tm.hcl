@@ -30,17 +30,28 @@ generate_hcl "_tmgen-rds-postgres.tf" {
 
 generate_hcl "_tmgen-rds-instance.tf" {
   condition = component.input.local.value == false
+  lets {
+    size = tm_merge(tm_try(component.input.sizes.value[component.input.size.value], {}), component.input.overrides.value)
+  }
+  assert {
+    assertion = tm_contains(tm_keys(component.input.sizes.value), component.input.size.value)
+    message   = "unknown database size \"${component.input.size.value}\"; valid sizes: ${tm_join(", ", tm_keys(component.input.sizes.value))}"
+  }
   content {
     resource "aws_db_instance" "this" {
       identifier     = component.input.identifier.value
       engine         = "postgres"
       engine_version = component.input.engine_version.value
-      instance_class = component.input.instance_class.value
+      instance_class = let.size.instance_class
       db_name        = component.input.db_name.value
 
-      allocated_storage = component.input.allocated_storage.value
-      storage_type      = "gp3"
-      storage_encrypted = true
+      allocated_storage     = let.size.storage_gb
+      max_allocated_storage = let.size.max_storage_gb
+      storage_type          = "gp3"
+      storage_encrypted     = true
+      multi_az              = let.size.multi_az
+
+      performance_insights_enabled = let.size.performance_insights
 
       db_subnet_group_name   = aws_db_subnet_group.this.name
       vpc_security_group_ids = [aws_security_group.db.id]
@@ -52,10 +63,11 @@ generate_hcl "_tmgen-rds-instance.tf" {
       username                    = "dbadmin"
       manage_master_user_password = true
 
-      backup_retention_period = component.input.backup_retention_days.value
-      apply_immediately       = true
-      skip_final_snapshot     = true
-      deletion_protection     = false
+      backup_retention_period   = let.size.backup_retention_days
+      apply_immediately         = true
+      deletion_protection       = let.size.deletion_protection
+      skip_final_snapshot       = !let.size.final_snapshot
+      final_snapshot_identifier = let.size.final_snapshot ? "${component.input.identifier.value}-final" : null
     }
 
     locals {
@@ -69,6 +81,13 @@ generate_hcl "_tmgen-rds-instance.tf" {
 # ({username, password}) the db-users job reads.
 generate_hcl "_tmgen-rds-instance.tf" {
   condition = component.input.local.value
+  lets {
+    size = tm_merge(tm_try(component.input.sizes.value[component.input.size.value], {}), component.input.overrides.value)
+  }
+  assert {
+    assertion = tm_contains(tm_keys(component.input.sizes.value), component.input.size.value)
+    message   = "unknown database size \"${component.input.size.value}\"; valid sizes: ${tm_join(", ", tm_keys(component.input.sizes.value))}"
+  }
   content {
     resource "random_password" "master" {
       length  = 32
@@ -88,12 +107,16 @@ generate_hcl "_tmgen-rds-instance.tf" {
       identifier     = component.input.identifier.value
       engine         = "postgres"
       engine_version = component.input.engine_version.value
-      instance_class = component.input.instance_class.value
+      instance_class = let.size.instance_class
       db_name        = component.input.db_name.value
 
-      allocated_storage = component.input.allocated_storage.value
-      storage_type      = "gp3"
-      storage_encrypted = true
+      allocated_storage     = let.size.storage_gb
+      max_allocated_storage = let.size.max_storage_gb
+      storage_type          = "gp3"
+      storage_encrypted     = true
+      multi_az              = let.size.multi_az
+
+      performance_insights_enabled = let.size.performance_insights
 
       db_subnet_group_name   = aws_db_subnet_group.this.name
       vpc_security_group_ids = [aws_security_group.db.id]
@@ -104,10 +127,11 @@ generate_hcl "_tmgen-rds-instance.tf" {
       username = "dbadmin"
       password = random_password.master.result
 
-      backup_retention_period = component.input.backup_retention_days.value
-      apply_immediately       = true
-      skip_final_snapshot     = true
-      deletion_protection     = false
+      backup_retention_period   = let.size.backup_retention_days
+      apply_immediately         = true
+      deletion_protection       = let.size.deletion_protection
+      skip_final_snapshot       = !let.size.final_snapshot
+      final_snapshot_identifier = let.size.final_snapshot ? "${component.input.identifier.value}-final" : null
     }
 
     locals {

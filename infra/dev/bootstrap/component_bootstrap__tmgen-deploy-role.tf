@@ -152,6 +152,7 @@ resource "aws_iam_role_policy" "deploy" {
         Resource = [
           "arn:aws:rds:us-east-1:222222222222:db:tmdb-dev-*",
           "arn:aws:rds:us-east-1:222222222222:subgrp:tmdb-dev-*",
+          "arn:aws:rds:us-east-1:222222222222:snapshot:tmdb-dev-*",
           "arn:aws:rds:us-east-1:222222222222:pg:default*",
           "arn:aws:rds:us-east-1:222222222222:og:default*",
         ]
