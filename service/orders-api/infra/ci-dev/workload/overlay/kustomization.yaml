@@ -23,6 +23,8 @@
               "value": "/var/run/aws/config"
             - "name": "AWS_ENDPOINT_URL"
               "value": "http://ministack.ministack.svc.cluster.local:4566"
+            - "name": "AWS_ENDPOINT_URL_STS"
+              "value": "http://ministack.ministack.svc.cluster.local:4566"
             "envFrom":
             - "configMapRef":
                 "name": "db-orders"

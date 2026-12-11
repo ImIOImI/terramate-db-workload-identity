@@ -14,6 +14,8 @@ generate_file "overlay/kustomization.yaml" {
         env = [
           { name = "AWS_CONFIG_FILE", value = "/var/run/aws/config" },
           { name = "AWS_ENDPOINT_URL", value = global.ministack_in_cluster_endpoint },
+          # The Go SDK's assume-role client ignores AWS_ENDPOINT_URL.
+          { name = "AWS_ENDPOINT_URL_STS", value = global.ministack_in_cluster_endpoint },
         ]
         volumeMounts = [{ name = "aws-config", mountPath = "/var/run/aws", readOnly = true }]
       }]...
