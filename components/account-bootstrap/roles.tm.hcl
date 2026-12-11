@@ -148,6 +148,15 @@ generate_hcl "_tmgen-deploy-role.tf" {
             Resource = "*"
           },
           ],
+          # MiniStack only. It authorizes RDS calls that name no DB instance or
+          # cluster (subnet groups, tagging) against "*" rather than their own
+          # ARN, so the scoped Rds statement above cannot match them there.
+          let.local ? [{
+            Sid      = "MiniStackRdsUnscopedCalls"
+            Effect   = "Allow"
+            Action   = ["rds:CreateDBSubnetGroup", "rds:ModifyDBSubnetGroup", "rds:DeleteDBSubnetGroup", "rds:AddTagsToResource", "rds:RemoveTagsFromResource"]
+            Resource = "*"
+          }] : [],
           # MiniStack only: the pod-identity credentials shim is an IAM user.
           let.local ? [{
             Sid    = "PodIdentityShimUsers"

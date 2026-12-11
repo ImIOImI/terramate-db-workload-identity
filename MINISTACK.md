@@ -43,6 +43,7 @@ code never mentions MiniStack.
 | `manage_master_user_password` (RDS-managed secret) | `random_password` stored in a `tmdb-ci-dev-orders-master-*` secret with the same `{username, password}` shape | MiniStack implements managed master passwords for clusters only. |
 | AWS endpoints | `AWS_ENDPOINT_URL` → `http://ministack.ministack.svc.cluster.local:4566`, a selector-less Service `make ci-image` points at the MiniStack container | Pods cannot reach `localhost:4566`. |
 | Image from GHCR | `orders-api:local`, imported into the node, `imagePullPolicy: Never` | No registry needed, and the PR's own code is what runs. |
+| `tmdb-deploy`'s RDS statement scoped to `db:`/`subgrp:tmdb-<env>-*` | plus `MiniStackRdsUnscopedCalls`: subnet-group and tagging calls on `*` | MiniStack authorizes RDS calls that name no instance or cluster against `*` instead of their own ARN. |
 | Bootstrap state in S3 after migration | Bootstrap state stays local (gitignored) | Throwaway environment. |
 
 ## Requirements

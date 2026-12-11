@@ -197,6 +197,18 @@ resource "aws_iam_role_policy" "deploy" {
       },
       {
         Action = [
+          "rds:CreateDBSubnetGroup",
+          "rds:ModifyDBSubnetGroup",
+          "rds:DeleteDBSubnetGroup",
+          "rds:AddTagsToResource",
+          "rds:RemoveTagsFromResource",
+        ]
+        Effect   = "Allow"
+        Resource = "*"
+        Sid      = "MiniStackRdsUnscopedCalls"
+      },
+      {
+        Action = [
           "iam:CreateUser",
           "iam:DeleteUser",
           "iam:GetUser",
