@@ -25,3 +25,9 @@ environment {
   description  = "prd spoke (tmhs-eks-prd)"
   promote_from = "dev"
 }
+
+environment {
+  id          = "ci-dev"
+  name        = "Local CI Dev"
+  description = "hubspoke's MiniStack spoke (tmhs-eks-ci-dev); see MINISTACK.md"
+}

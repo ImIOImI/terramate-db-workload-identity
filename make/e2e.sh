@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# End-to-end checks against the MiniStack ci-dev environment (make ci).
+#
+#   1. The IAM wall: as tmdb-deploy (what a developer holding tmdb-developer
+#      becomes) this project's state is readable and hubspoke's is not.
+#   2. The app: orders-api serves real requests, logged in as orders_api with
+#      an IAM token minted from its own role.
+#   3. The database refuses everything else: a token from an identity without
+#      rds-db:connect, and a plain password.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+ACCT=000000000098
+REGION=us-east-1
+CLUSTER=tmhs-eks-ci-dev
+export AWS_ACCESS_KEY_ID=$ACCT AWS_SECRET_ACCESS_KEY=test AWS_REGION=$REGION AWS_ENDPOINT_URL=http://localhost:4566
+unset AWS_SESSION_TOKEN AWS_PROFILE
+
+failures=0
+pass() { echo "PASS  $*"; }
+fail() { echo "FAIL  $*"; failures=$((failures + 1)); }
+expect_ok()   { local what=$1; shift; if out=$("$@" 2>&1); then pass "$what"; else fail "$what"; echo "$out" | tail -5; fi; }
+expect_deny() { local what=$1; shift; if out=$("$@" 2>&1); then fail "$what (was allowed)"; else pass "$what"; fi; }
+
+creds=$(aws sts assume-role --role-arn "arn:aws:iam::$ACCT:role/tmdb-deploy" --role-session-name e2e-developer --query Credentials --output json)
+as_developer() {
+  AWS_ACCESS_KEY_ID=$(jq -r .AccessKeyId <<<"$creds") \
+  AWS_SECRET_ACCESS_KEY=$(jq -r .SecretAccessKey <<<"$creds") \
+  AWS_SESSION_TOKEN=$(jq -r .SessionToken <<<"$creds") "$@"
+}
+
+echo "── 1. IAM wall (as tmdb-deploy)"
+expect_ok   "reads this project's state"            as_developer aws s3 ls "s3://tmdb-state-ci-dev-$ACCT/stacks/by-id/ci-dev-db-orders-instance/"
+expect_deny "cannot list hubspoke's state bucket"    as_developer aws s3 ls "s3://tmhs-state-ci-dev-$ACCT/"
+expect_deny "cannot read hubspoke's state"           as_developer aws s3 cp "s3://tmhs-state-ci-dev-$ACCT/stacks/by-id/ci-dev-eks-cluster/terraform.tfstate" -
+expect_deny "cannot assume hubspoke's deploy role"   as_developer aws sts assume-role --role-arn "arn:aws:iam::$ACCT:role/tmhs-deploy" --role-session-name e2e
+expect_deny "cannot create a pod role without the boundary" \
+  as_developer aws iam create-role --role-name "tmdb-ci-dev-e2e-unbounded" \
+    --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"pods.eks.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+
+echo "── 2. orders-api (kubectl as tmdb-deploy, through its own EKS access entry)"
+export KUBECONFIG
+KUBECONFIG=$(mktemp)
+aws eks update-kubeconfig --name "$CLUSTER" --role-arn "arn:aws:iam::$ACCT:role/tmdb-deploy" --kubeconfig "$KUBECONFIG" >/dev/null
+
+job_ns=tmdb-ci-dev-orders-db-admin
+expect_ok "db-users job succeeded" kubectl -n "$job_ns" wait --for=condition=complete job --all --timeout=60s
+expect_ok "orders-api rolled out" kubectl -n orders-api rollout status deploy/orders-api --timeout=300s
+
+kubectl -n orders-api port-forward svc/orders-api 18080:80 >/dev/null 2>&1 &
+pf=$!
+trap 'kill $pf 2>/dev/null || true' EXIT
+for _ in $(seq 1 30); do curl -fs localhost:18080/healthz >/dev/null 2>&1 && break; sleep 1; done
+
+expect_ok "GET /healthz" curl -fs localhost:18080/healthz
+created=$(curl -fs -XPOST localhost:18080/orders -d '{"item":"widget","quantity":3}' || true)
+[[ $(jq -r .item <<<"$created" 2>/dev/null) == widget ]] && pass "POST /orders" || fail "POST /orders: $created"
+orders=$(curl -fs localhost:18080/orders || true)
+[[ $(jq '[.[] | select(.item == "widget")] | length' <<<"$orders" 2>/dev/null) -ge 1 ]] && pass "GET /orders returns it" || fail "GET /orders: $orders"
+who=$(curl -fs localhost:18080/whoami || true)
+[[ $(jq -r .db_user <<<"$who" 2>/dev/null) == orders_api ]] && pass "logged in as orders_api" || fail "whoami: $who"
+[[ $(jq -r .aws_identity <<<"$who" 2>/dev/null) == *assumed-role/tmdb-ci-dev-orders-api/* ]] && pass "as its own role tmdb-ci-dev-orders-api" || fail "whoami: $who"
+
+echo "── 3. the database refuses anything else"
+read -r host port < <(aws rds describe-db-instances --db-instance-identifier tmdb-ci-dev-orders \
+  --query 'DBInstances[0].Endpoint.[Address,Port]' --output text)
+psql_in_cluster() { # $1 = password
+  kubectl -n orders-api run "psql-e2e-$RANDOM" --rm -i --restart=Never --quiet --image=postgres:17-alpine \
+    --env "PGPASSWORD=$1" -- psql "host=$host port=$port dbname=orders user=orders_api sslmode=require" -tAc 'select 1'
+}
+# tmdb-deploy holds no rds-db:connect, so its token must be refused even
+# though it is a valid, correctly signed token for orders_api.
+foreign_token=$(as_developer aws rds generate-db-auth-token --hostname "$host" --port "$port" --username orders_api)
+expect_deny "token from an identity without rds-db:connect" psql_in_cluster "$foreign_token"
+expect_deny "plain password for orders_api"                 psql_in_cluster "not-a-token"
+
+echo
+if ((failures)); then echo "$failures check(s) failed"; exit 1; fi
+echo "all checks passed"

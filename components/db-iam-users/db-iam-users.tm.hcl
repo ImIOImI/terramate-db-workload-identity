@@ -32,20 +32,8 @@ generate_hcl "_tmgen-db-iam-users.tf" {
     name = "${component.input.identifier.value}-db-admin"
   }
   content {
-    resource "aws_iam_role" "db_admin" {
-      name = let.name
-      assume_role_policy = jsonencode({
-        Version = "2012-10-17"
-        Statement = [{
-          Effect    = "Allow"
-          Principal = { Service = "pods.eks.amazonaws.com" }
-          Action    = ["sts:AssumeRole", "sts:TagSession"]
-        }]
-      })
-    }
-
     resource "aws_iam_role_policy" "read_master_secret" {
-      role = aws_iam_role.db_admin.id
+      role = aws_iam_role.pod.id
       policy = jsonencode({
         Version = "2012-10-17"
         Statement = [{
@@ -69,13 +57,6 @@ generate_hcl "_tmgen-db-iam-users.tf" {
       }
     }
 
-    resource "aws_eks_pod_identity_association" "db_admin" {
-      cluster_name    = component.input.cluster_name.value
-      namespace       = kubernetes_namespace_v1.db_admin.metadata[0].name
-      service_account = kubernetes_service_account_v1.db_admin.metadata[0].name
-      role_arn        = aws_iam_role.db_admin.arn
-    }
-
     # Name carries a hash of the user list so adding a user creates a new Job.
     resource "kubernetes_job_v1" "db_users" {
       metadata {
@@ -85,7 +66,11 @@ generate_hcl "_tmgen-db-iam-users.tf" {
       spec {
         backoff_limit = 4
         template {
-          metadata {}
+          metadata {
+            annotations = {
+              "tmdb.io/pod-identity" = local.pod_identity_ready
+            }
+          }
           spec {
             service_account_name = kubernetes_service_account_v1.db_admin.metadata[0].name
             restart_policy       = "Never"
@@ -109,33 +94,50 @@ generate_hcl "_tmgen-db-iam-users.tf" {
                 done
                 EOT
               ]
-              env {
-                name  = "AWS_REGION"
-                value = component.input.region.value
+              tm_dynamic "env" {
+                for_each = {
+                  AWS_REGION        = component.input.region.value
+                  MASTER_SECRET_ARN = tm_hcl_expression("var.master_secret_arn")
+                  IAM_USERS         = tm_join(" ", component.input.iam_users.value)
+                  PGHOST            = tm_hcl_expression("var.db_address")
+                  PGPORT            = tm_hcl_expression("tostring(var.db_port)")
+                  PGDATABASE        = tm_hcl_expression("var.db_name")
+                  PGSSLMODE         = "require"
+                }
+                iterator = e
+                attributes = {
+                  name  = e.key
+                  value = e.value
+                }
               }
-              env {
-                name  = "MASTER_SECRET_ARN"
-                value = var.master_secret_arn
+              tm_dynamic "env" {
+                condition = component.input.local_aws_config.value
+                for_each = {
+                  AWS_CONFIG_FILE  = "/var/run/aws/config"
+                  AWS_ENDPOINT_URL = tm_hcl_expression("var.ministack_internal_endpoint")
+                }
+                iterator = e
+                attributes = {
+                  name  = e.key
+                  value = e.value
+                }
               }
-              env {
-                name  = "IAM_USERS"
-                value = tm_join(" ", component.input.iam_users.value)
+              tm_dynamic "volume_mount" {
+                condition = component.input.local_aws_config.value
+                attributes = {
+                  name       = "aws-config"
+                  mount_path = "/var/run/aws"
+                  read_only  = true
+                }
               }
-              env {
-                name  = "PGHOST"
-                value = var.db_address
-              }
-              env {
-                name  = "PGPORT"
-                value = tm_hcl_expression("tostring(var.db_port)")
-              }
-              env {
-                name  = "PGDATABASE"
-                value = var.db_name
-              }
-              env {
-                name  = "PGSSLMODE"
-                value = "require"
+            }
+            tm_dynamic "volume" {
+              condition = component.input.local_aws_config.value
+              content {
+                name = "aws-config"
+                secret {
+                  secret_name = "db-admin-aws-config"
+                }
               }
             }
           }
@@ -146,7 +148,7 @@ generate_hcl "_tmgen-db-iam-users.tf" {
         create = "10m"
         update = "10m"
       }
-      depends_on = [aws_eks_pod_identity_association.db_admin, aws_iam_role_policy.read_master_secret]
+      depends_on = [aws_iam_role_policy.read_master_secret]
     }
   }
 }

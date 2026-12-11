@@ -5,6 +5,10 @@ globals {
   envs = {
     dev = { account_id = "222222222222", region = "us-east-1" }
     prd = { account_id = "333333333333", region = "us-east-1" }
+
+    # hubspoke's local MiniStack spoke (MINISTACK.md). `endpoint` makes an env
+    # local; the 12-digit account id doubles as MiniStack's root access key.
+    "ci-dev" = { account_id = "000000000098", region = "us-east-1", endpoint = "http://localhost:4566" }
   }
 
   project_prefix = "tmdb"
@@ -12,19 +16,27 @@ globals {
 
   accounts = {
     for env, cfg in global.envs : env => {
-      account_id      = cfg.account_id
-      region          = cfg.region
-      cluster_name    = "${global.hubspoke_prefix}-eks-${env}"
-      deploy_role_arn = "arn:aws:iam::${cfg.account_id}:role/${global.hubspoke_prefix}-deploy"
-      state_bucket    = "${global.hubspoke_prefix}-state-${env}-${cfg.account_id}"
-      lock_table      = "${global.hubspoke_prefix}-locks-${env}"
+      account_id   = cfg.account_id
+      region       = cfg.region
+      endpoint     = tm_try(cfg.endpoint, "")
+      cluster_name = "${global.hubspoke_prefix}-eks-${env}"
+
+      # This project's own IAM + state, created by account-bootstrap and
+      # unrelated to hubspoke's tmhs-deploy role and tmhs-state bucket.
+      state_bucket     = "${global.project_prefix}-state-${env}-${cfg.account_id}"
+      deploy_role_arn  = "arn:aws:iam::${cfg.account_id}:role/${global.project_prefix}-deploy"
+      pod_boundary_arn = "arn:aws:iam::${cfg.account_id}:policy/${global.project_prefix}-pod-boundary"
     }
   }
+
+  ministack_services = ["s3", "dynamodb", "iam", "sts", "ec2", "eks", "rds", "secretsmanager"]
 
   terraform = {
     providers = {
       aws        = { source = "hashicorp/aws", version = "~> 6.52" }
       kubernetes = { source = "hashicorp/kubernetes", version = "~> 2.38" }
+      # local envs only: the master password RDS would otherwise manage
+      random = { source = "hashicorp/random", version = "~> 3.7" }
     }
   }
 }

@@ -1,14 +1,33 @@
 define "component" "metadata" {
   class       = "components/providers"
-  version     = "0.1.0"
+  version     = "0.2.0"
   name        = "providers"
-  description = "terraform block (pins + hubspoke S3 backend), aws provider via the hubspoke deploy role, optional kubernetes provider for the spoke cluster"
+  description = "terraform block (pins + S3 backend), aws provider and optional kubernetes provider, all as one assumed role"
 }
 
 define "component" {
   input "account" {
     type        = any
-    description = "one entry of global.accounts (region, cluster_name, deploy_role_arn, state_bucket, lock_table)"
+    description = "one entry of global.accounts"
+  }
+  input "role_arn" {
+    type        = string
+    description = "role assumed for state, AWS and Kubernetes; empty = ambient credentials (bootstrap only)"
+    default     = ""
+  }
+  input "state_backend" {
+    type        = string
+    description = "s3, or local for bootstrap's first apply (the bucket it creates does not exist yet)"
+    default     = "s3"
+  }
+  input "state_bucket" {
+    type        = string
+    description = "S3 state bucket"
+  }
+  input "state_key_prefix" {
+    type        = string
+    description = "key prefix inside the bucket"
+    default     = "stacks/by-id"
   }
   input "providers" {
     type        = any
@@ -17,10 +36,6 @@ define "component" {
   input "tofu_version" {
     type        = string
     description = "exact OpenTofu version"
-  }
-  input "state_key_prefix" {
-    type        = string
-    description = "prefix inside the shared hubspoke state bucket, so keys never collide with hubspoke's"
   }
   input "default_tags" {
     type        = map(string)

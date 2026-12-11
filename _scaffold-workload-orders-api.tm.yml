@@ -1,5 +1,5 @@
-# db-workload BundleInstance: binds to the `orders` postgres-db instance by
-# name, in the same environment.
+# db-workload BundleInstance: app/ (orders-api), bound to the `orders`
+# postgres-db instance by name, in the same environment.
 apiVersion: terramate.io/cli/v1
 kind: BundleInstance
 metadata:
@@ -10,9 +10,14 @@ spec:
     name: orders-api
     database: orders
     db_user: orders_api
+    image: ghcr.io/imioimi/terramate-db-workload-identity/orders-api:0.1.0   # = app/VERSION
 environments:
   dev:
     inputs: {}
   prd:
     inputs:
       replicas: 2
+  ci-dev:
+    inputs:
+      image: orders-api:local      # built + imported into k3s by make ci-image
+      image_pull_policy: Never

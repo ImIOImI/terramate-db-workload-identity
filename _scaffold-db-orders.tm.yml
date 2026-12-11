@@ -1,6 +1,7 @@
 # postgres-db BundleInstance: one RDS PostgreSQL per spoke environment.
-#   dev -> tmdb-dev-orders on tmhs-eks-dev's VPC
-#   prd -> tmdb-prd-orders on tmhs-eks-prd's VPC (longer backups)
+#   dev    -> tmdb-dev-orders on tmhs-eks-dev's VPC
+#   prd    -> tmdb-prd-orders on tmhs-eks-prd's VPC (longer backups)
+#   ci-dev -> MiniStack (real Postgres container); see MINISTACK.md
 apiVersion: terramate.io/cli/v1
 kind: BundleInstance
 metadata:
@@ -17,3 +18,5 @@ environments:
   prd:
     inputs:
       backup_retention_days: 7
+  ci-dev:
+    inputs: {}

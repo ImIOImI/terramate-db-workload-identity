@@ -2,17 +2,13 @@ define "component" "metadata" {
   class       = "components/db-iam-users"
   version     = "0.1.0"
   name        = "db-iam-users"
-  description = "In-cluster Job (itself on Pod Identity) that creates rds_iam login roles using the Secrets Manager master password"
+  description = "In-cluster Job that creates rds_iam login roles using the Secrets Manager master password; runs as aws_iam_role.pod (pod-identity component)"
 }
 
 define "component" {
   input "identifier" {
     type        = string
-    description = "RDS instance identifier; names the namespace, role and job"
-  }
-  input "cluster_name" {
-    type        = string
-    description = "spoke EKS cluster the job runs on"
+    description = "RDS instance identifier; names the namespace and job"
   }
   input "region" {
     type        = string
@@ -29,5 +25,10 @@ define "component" {
   input "image" {
     type        = string
     description = "container image with psql (alpine-based; aws-cli + jq are added at start)"
+  }
+  input "local_aws_config" {
+    type        = bool
+    description = "MiniStack env: mount the pod-identity shim's AWS config and point the AWS CLI at MiniStack"
+    default     = false
   }
 }

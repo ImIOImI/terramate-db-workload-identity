@@ -1,23 +1,5 @@
 // TERRAMATE: GENERATED AUTOMATICALLY DO NOT EDIT
 
-resource "aws_iam_role" "db_admin" {
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Principal = {
-          Service = "pods.eks.amazonaws.com"
-        }
-        Action = [
-          "sts:AssumeRole",
-          "sts:TagSession",
-        ]
-      },
-    ]
-  })
-  name = "tmdb-prd-orders-db-admin"
-}
 resource "aws_iam_role_policy" "read_master_secret" {
   policy = jsonencode({
     Version = "2012-10-17"
@@ -31,7 +13,7 @@ resource "aws_iam_role_policy" "read_master_secret" {
       },
     ]
   })
-  role = aws_iam_role.db_admin.id
+  role = aws_iam_role.pod.id
 }
 resource "kubernetes_namespace_v1" "db_admin" {
   metadata {
@@ -44,15 +26,8 @@ resource "kubernetes_service_account_v1" "db_admin" {
     namespace = kubernetes_namespace_v1.db_admin.metadata[0].name
   }
 }
-resource "aws_eks_pod_identity_association" "db_admin" {
-  cluster_name    = "tmhs-eks-prd"
-  namespace       = kubernetes_namespace_v1.db_admin.metadata[0].name
-  role_arn        = aws_iam_role.db_admin.arn
-  service_account = kubernetes_service_account_v1.db_admin.metadata[0].name
-}
 resource "kubernetes_job_v1" "db_users" {
   depends_on = [
-    aws_eks_pod_identity_association.db_admin,
     aws_iam_role_policy.read_master_secret,
   ]
   wait_for_completion = true
@@ -64,6 +39,9 @@ resource "kubernetes_job_v1" "db_users" {
     backoff_limit = 4
     template {
       metadata {
+        annotations = {
+          "tmdb.io/pod-identity" = local.pod_identity_ready
+        }
       }
       spec {
         restart_policy       = "Never"
@@ -83,12 +61,16 @@ resource "kubernetes_job_v1" "db_users" {
             value = "us-east-1"
           }
           env {
+            name  = "IAM_USERS"
+            value = "orders_api"
+          }
+          env {
             name  = "MASTER_SECRET_ARN"
             value = var.master_secret_arn
           }
           env {
-            name  = "IAM_USERS"
-            value = "orders_api"
+            name  = "PGDATABASE"
+            value = var.db_name
           }
           env {
             name  = "PGHOST"
@@ -97,10 +79,6 @@ resource "kubernetes_job_v1" "db_users" {
           env {
             name  = "PGPORT"
             value = tostring(var.db_port)
-          }
-          env {
-            name  = "PGDATABASE"
-            value = var.db_name
           }
           env {
             name  = "PGSSLMODE"

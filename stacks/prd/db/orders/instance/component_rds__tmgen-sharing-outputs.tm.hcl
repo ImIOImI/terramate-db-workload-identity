@@ -18,5 +18,5 @@ output "db_resource_id" {
 }
 output "master_secret_arn" {
   backend = "default"
-  value   = aws_db_instance.this.master_user_secret[0].secret_arn
+  value   = local.master_secret_arn
 }

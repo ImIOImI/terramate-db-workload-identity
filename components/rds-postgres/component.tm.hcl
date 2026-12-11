@@ -34,4 +34,9 @@ define "component" {
     type        = number
     description = "automated backup retention"
   }
+  input "local" {
+    type        = bool
+    description = "MiniStack env (see the local instance variant)"
+    default     = false
+  }
 }

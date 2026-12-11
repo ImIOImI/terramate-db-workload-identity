@@ -16,7 +16,7 @@ provider "kubernetes" {
       "--region",
       "us-east-1",
       "--role-arn",
-      "arn:aws:iam::222222222222:role/tmhs-deploy",
+      "arn:aws:iam::222222222222:role/tmdb-deploy",
     ]
     command = "aws"
   }

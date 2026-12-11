@@ -3,7 +3,7 @@
 provider "aws" {
   region = "us-east-1"
   assume_role {
-    role_arn = "arn:aws:iam::333333333333:role/tmhs-deploy"
+    role_arn = "arn:aws:iam::333333333333:role/tmdb-deploy"
   }
   default_tags {
     tags = {
