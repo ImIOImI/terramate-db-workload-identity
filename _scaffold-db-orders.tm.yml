@@ -1,0 +1,19 @@
+# postgres-db BundleInstance: one RDS PostgreSQL per spoke environment.
+#   dev -> tmdb-dev-orders on tmhs-eks-dev's VPC
+#   prd -> tmdb-prd-orders on tmhs-eks-prd's VPC (longer backups)
+apiVersion: terramate.io/cli/v1
+kind: BundleInstance
+metadata:
+  name: db-orders
+spec:
+  source: /bundles/postgres-db
+  inputs:
+    name: orders
+    iam_users: ["orders_api"]
+    engine_version: "17.6"
+environments:
+  dev:
+    inputs: {}
+  prd:
+    inputs:
+      backup_retention_days: 7

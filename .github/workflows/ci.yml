@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TERRAMATE_VERSION: "0.17.4"
+      TOFU_VERSION: "1.13.9"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+
+      - name: Install Terramate
+        run: |
+          curl -fsSL -o /tmp/terramate.deb \
+            "https://github.com/terramate-io/terramate/releases/download/v${TERRAMATE_VERSION}/terramate_${TERRAMATE_VERSION}_linux_amd64.deb"
+          sudo dpkg -i /tmp/terramate.deb
+
+      - name: generated code + stack ids up to date
+        run: make check
+
+      - name: tofu fmt
+        run: tofu fmt -check -recursive
+
+      - name: tofu validate (offline)
+        run: make validate
