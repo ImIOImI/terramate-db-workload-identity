@@ -72,8 +72,7 @@ run "pod_identity_associations_limited_to_this_project" {
   assert {
     condition = alltrue([for s in jsondecode(aws_iam_role_policy.deploy.policy).Statement :
       try(s.Condition.StringEquals["aws:ResourceTag/Project"], "") == "terramate-db-workload-identity"
-      if s.Effect == "Allow" && length(setintersection(flatten([s.Action]),
-        ["eks:UpdatePodIdentityAssociation", "eks:DeletePodIdentityAssociation", "eks:UntagResource"])) > 0
+      if s.Effect == "Allow" && length(setintersection(flatten([s.Action]), ["eks:UpdatePodIdentityAssociation", "eks:DeletePodIdentityAssociation", "eks:UntagResource"])) > 0
     ])
     error_message = "only this project's associations may be updated, deleted or untagged"
   }
