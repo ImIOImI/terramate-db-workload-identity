@@ -1,0 +1,84 @@
+name: ministack
+
+# Full apply + end-to-end test on hubspoke's local ci-dev spoke: real k3s,
+# real Postgres, IAM enforced (MiniStack AUTH=true). See MINISTACK.md.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ministack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      TERRAMATE_VERSION: "0.17.4"
+      TOFU_VERSION: "1.13.9"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+
+      - name: Install Terramate
+        run: |
+          curl -fsSL -o /tmp/terramate.deb \
+            "https://github.com/terramate-io/terramate/releases/download/v${TERRAMATE_VERSION}/terramate_${TERRAMATE_VERSION}_linux_amd64.deb"
+          sudo dpkg -i /tmp/terramate.deb
+
+      - name: hubspoke helper deps
+        run: python3 -c 'import yaml' || pip install pyyaml
+
+      - name: MiniStack (AUTH=true)
+        run: make ci-up
+
+      - name: hubspoke ci-hub + ci-dev spoke
+        run: make ci-spoke
+
+      - name: account bootstrap
+        run: make ci-bootstrap
+
+      - name: orders-api image -> k3s
+        run: make ci-image
+
+      - name: db + workload stacks (as tmdb-deploy)
+        run: make ci-deploy
+
+      - name: onboard the ApplicationSet onto ci-hub
+        env:
+          APPSET_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: make ci-argo
+
+      - name: end-to-end checks
+        run: make ci-test
+
+      - name: diagnostics
+        if: failure()
+        run: |
+          set +e
+          docker ps -a
+          docker logs ministack 2>&1 | tail -150
+          (export AWS_ACCESS_KEY_ID=000000000098 AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1 AWS_ENDPOINT_URL=http://localhost:4566
+           aws eks describe-cluster --name tmhs-eks-ci-dev --query cluster.resourcesVpcConfig
+           aws ec2 describe-subnets --query 'Subnets[].[SubnetId,VpcId,CidrBlock,AvailabilityZone]' --output text
+           aws rds describe-db-subnet-groups --output json | head -40)
+          export KUBECONFIG=$(./make/kubeconfig.sh tmhs-eks-ci-dev 000000000098)
+          kubectl get pods -A -o wide
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40
+          for ns in orders-api tmdb-ci-dev-orders-db-admin; do
+            for pod in $(kubectl -n $ns get pods -o name); do
+              kubectl -n $ns describe $pod | tail -30
+              kubectl -n $ns logs $pod --all-containers --tail=80
+            done
+          done
+          KUBECONFIG=$(./make/kubeconfig.sh tmhs-eks-ci-hub 000000000099) kubectl -n argocd get applicationsets,applications -o wide
+          KUBECONFIG=$(./make/kubeconfig.sh tmhs-eks-ci-hub 000000000099) kubectl -n argocd get applicationset tmdb-services -o yaml | sed -n '/^status:/,$p'

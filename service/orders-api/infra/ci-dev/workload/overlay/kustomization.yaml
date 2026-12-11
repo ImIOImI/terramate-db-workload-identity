@@ -1,0 +1,45 @@
+"apiVersion": "kustomize.config.k8s.io/v1alpha1"
+"configMapGenerator":
+- "literals":
+  - "PGUSER=orders_api"
+  "name": "orders-api-identity"
+"images":
+- "name": "orders-api"
+  "newName": "orders-api"
+  "newTag": "local"
+"kind": "Component"
+"patches":
+- "patch": |
+    "apiVersion": "apps/v1"
+    "kind": "Deployment"
+    "metadata":
+      "name": "orders-api"
+    "spec":
+      "template":
+        "spec":
+          "containers":
+          - "env":
+            - "name": "AWS_CONFIG_FILE"
+              "value": "/var/run/aws/config"
+            - "name": "AWS_ENDPOINT_URL"
+              "value": "http://ministack.ministack.svc.cluster.local:4566"
+            - "name": "AWS_ENDPOINT_URL_STS"
+              "value": "http://ministack.ministack.svc.cluster.local:4566"
+            "envFrom":
+            - "configMapRef":
+                "name": "db-orders"
+            - "configMapRef":
+                "name": "orders-api-identity"
+            "imagePullPolicy": "Never"
+            "name": "app"
+            "volumeMounts":
+            - "mountPath": "/var/run/aws"
+              "name": "aws-config"
+              "readOnly": true
+          "volumes":
+          - "name": "aws-config"
+            "secret":
+              "secretName": "orders-api-aws-config"
+  "target":
+    "kind": "Deployment"
+    "name": "orders-api"

@@ -1,60 +1,98 @@
 # terramate-db-workload-identity
 
 [![ci](https://github.com/ImIOImI/terramate-db-workload-identity/actions/workflows/ci.yml/badge.svg)](https://github.com/ImIOImI/terramate-db-workload-identity/actions/workflows/ci.yml)
+[![ministack](https://github.com/ImIOImI/terramate-db-workload-identity/actions/workflows/ministack.yml/badge.svg)](https://github.com/ImIOImI/terramate-db-workload-identity/actions/workflows/ministack.yml)
 
-A small demo of **Terramate bundles** composing a database and the workload
-that uses it, with **no database password anywhere in the workload**:
+A demo of **Terramate bundles** composing a service, its database and its AWS
+identity on the EKS spokes from
+[terramate-eks-hubspoke](https://github.com/ImIOImI/terramate-eks-hubspoke),
+with **no database password anywhere in the service**:
 
-1. **`postgres-db` bundle**: RDS PostgreSQL with IAM database authentication,
-   placed in an EKS spoke's VPC, plus the `rds_iam` login roles.
-2. **`db-workload` bundle**: an app on that spoke that logs in with a
-   15-minute IAM token, minted from **EKS Pod Identity** credentials.
+- **`orders-api`** (`service/orders-api/src`): a small Go HTTP service. Its only
+  database credential is its IAM role: every new connection gets a 15-minute
+  RDS IAM auth token, signed with **EKS Pod Identity** credentials.
+- **Three bundles** produce everything around it:
+  `account-bootstrap` (this project's IAM + state, per account),
+  `postgres-db` (RDS PostgreSQL with IAM auth + its login roles) and
+  `db-workload` (the service's IAM role, Pod Identity binding and namespace).
+- **ArgoCD** on the hubspoke hub deploys the service's kustomize from git
+  through one ApplicationSet. The bundles **generate the kustomize components**
+  that connect the manifests to the database and identity.
+- **MiniStack tests** apply all of it on hubspoke's local `ci-hub` + `ci-dev`
+  (real k3s, real Postgres, IAM enforced) and check it end to end, on every PR.
 
-It plugs into the clusters from
-[terramate-eks-hubspoke](https://github.com/ImIOImI/terramate-eks-hubspoke) and
-reuses that repo's per-account deploy role, state bucket and lock table. It
-creates no clusters or networks of its own.
-
-> **Cost:** one `db.t4g.micro` RDS instance per environment (~$12/mo each),
-> on top of the hubspoke clusters. See [Teardown](#teardown).
+> **Cost:** one `db.t4g.micro` RDS instance per environment (~$12/mo each), on
+> top of the hubspoke clusters. See [Teardown](#teardown).
 
 ---
+
+## Layout
+
+```text
+service/
+  applicationset.yaml           one ApplicationSet: every service/*/kustomize/<env> -> that env's spoke
+  orders-api/
+    src/                        Go service + Dockerfile + VERSION
+    kustomize/
+      base/                     Deployment, Service, ServiceAccount
+      dev/  prd/  ci-dev/       overlays: base + the generated components below
+    infra/                      generated stacks, one tree per env
+      <env>/db/orders/instance/   RDS + overlay/ (kustomize Component: which database)
+      <env>/db/orders/users/      Job that creates the rds_iam login role
+      <env>/workload/             IAM role, Pod Identity, namespace + overlay/ (image, identity, env)
+infra/<env>/bootstrap/          per-account: state bucket, tmdb-deploy role, boundary, access entry
+bundles/                        account-bootstrap, postgres-db, db-workload
+components/                     what the bundles are made of
+_scaffold-*.tm.yml              the hand-written BundleInstances
+```
+
+Everything under `infra/` and every `overlay/` directory is **generated**
+(`make generate`) and committed; ArgoCD reads the overlays from git.
 
 ## How it fits together
 
 ```mermaid
-flowchart LR
-  subgraph repo["this repo"]
-    S1["_scaffold-db-orders.tm.yml<br/>(BundleInstance)"] --> B1["bundles/postgres-db"]
-    S2["_scaffold-workload-orders-api.tm.yml<br/>(BundleInstance)"] --> B2["bundles/db-workload"]
+flowchart TB
+  subgraph tm["terramate generate"]
+    SB["_scaffold-account-bootstrap"] --> BB["account-bootstrap"] --> IB["infra/&lt;env&gt;/bootstrap"]
+    SD["_scaffold-db-orders"] --> BD["postgres-db"] --> DI["…/db/orders/instance<br/>+ overlay/"] & DU["…/db/orders/users"]
+    SW["_scaffold-workload-orders-api"] --> BW["db-workload"] --> W["…/workload<br/>+ overlay/"]
   end
-  B1 --> I["stacks/&lt;env&gt;/db/orders/instance"]
-  B1 --> U["stacks/&lt;env&gt;/db/orders/users"]
-  B2 --> W["stacks/&lt;env&gt;/workloads/orders-api"]
-  I -- "outputs-sharing<br/>address, port, secret ARN" --> U
-  I -- "outputs-sharing<br/>address, port, db name, resource id" --> W
-  U -. "after: db user exists" .-> W
-  subgraph hub["terramate-eks-hubspoke (prerequisite)"]
-    C["tmhs-eks-&lt;env&gt; cluster, VPC,<br/>tmhs-deploy role, state bucket"]
+  DI -- "outputs-sharing" --> DU & W
+  subgraph git["service/orders-api/kustomize/&lt;env&gt;"]
+    K["base + db overlay + workload overlay"]
   end
-  C -. "data lookups by name" .-> I
-  C -. "data lookups by name" .-> U
-  C -. "data lookups by name" .-> W
+  DI -. "overlay/" .-> K
+  W -. "overlay/" .-> K
+  AS["service/applicationset.yaml<br/>(on the hub ArgoCD)"] -- "orders-api-&lt;env&gt;" --> K
+  K -- "sync" --> SP["tmhs-eks-&lt;env&gt; spoke"]
 ```
 
-Each `_scaffold-*.tm.yml` is a `BundleInstance` whose `environments:` map fans
-the bundle out to `dev` and `prd`, the two hubspoke spokes. `make generate`
-turns the two instances into six stacks:
+Run order, from the stack graph:
 
 ```text
-$ terramate list --run-order
-stacks/dev/db/orders/instance
-stacks/prd/db/orders/instance
-stacks/dev/db/orders/users
-stacks/prd/db/orders/users
-stacks/dev/workloads/orders-api
-stacks/prd/workloads/orders-api
+infra/<env>/bootstrap                                 (admin creds, once per account)
+service/orders-api/infra/<env>/db/orders/instance     (as tmdb-deploy)
+service/orders-api/infra/<env>/db/orders/users
+service/orders-api/infra/<env>/workload
 ```
+
+ArgoCD then syncs `kustomize/<env>` on its own; it retries until the workload
+stack has created the namespace.
+
+### What the bundles generate into kustomize
+
+Values known at generate time become kustomize **Components** in the stacks'
+`overlay/` directories, which `kustomize/<env>/kustomization.yaml` includes:
+
+| Component | From | Adds |
+|---|---|---|
+| `infra/<env>/db/orders/instance/overlay` | `postgres-db` | ConfigMap `db-orders`: `DB_INSTANCE_ID`, `PGDATABASE`, `PGSSLMODE`, `AWS_REGION` |
+| `infra/<env>/workload/overlay` | `db-workload` | image pin, ConfigMap `orders-api-identity` (`PGUSER`), `envFrom` both ConfigMaps; on MiniStack also the credentials shim mount |
+
+The RDS hostname is assigned at apply time, so it cannot be in git. The
+service resolves it at startup from `DB_INSTANCE_ID` (`rds:DescribeDBInstances`,
+allowed on that one instance by its own role).
 
 ### The auth path
 
@@ -65,138 +103,155 @@ sequenceDiagram
   participant RDS as RDS PostgreSQL
   Pod->>Agent: credentials for my ServiceAccount
   Agent-->>Pod: tmdb-<env>-orders-api role creds
-  Pod->>Pod: aws rds generate-db-auth-token<br/>(SigV4, local, 15 min)
+  Pod->>RDS: DescribeDBInstances(tmdb-<env>-orders) -> endpoint
+  Pod->>Pod: BuildAuthToken (SigV4, local, 15 min)
   Pod->>RDS: login orders_api, password = token, sslmode=require
-  RDS-->>Pod: ok: IAM allows rds-db:connect on dbuser:<resource-id>/orders_api
+  RDS-->>Pod: ok: role allows rds-db:connect on dbuser:<resource-id>/orders_api
 ```
 
-- **IAM side** (`components/pod-identity-db-access`): a role trusted by
-  `pods.eks.amazonaws.com`, allowed `rds-db:connect` on exactly
-  `arn:aws:rds-db:<region>:<acct>:dbuser:<db-resource-id>/orders_api`. An
-  `aws_eks_pod_identity_association` binds it to the `orders-api/orders-api`
-  ServiceAccount. The hubspoke `nodes` stack already installs the
-  `eks-pod-identity-agent` add-on.
-- **PostgreSQL side** (`components/db-iam-users`): the role must exist in the
-  database and hold `rds_iam`. A Kubernetes Job on the spoke creates it
-  idempotently. The Job reads the master password from the RDS-managed
-  Secrets Manager secret, using its own Pod Identity role scoped to
-  `secretsmanager:GetSecretValue` on that one secret. Neither OpenTofu state
-  nor CI ever sees the master password, and the database stays private (CI never
-  needs network access to it).
-- **Network**: the DB security group admits 5432 only from the spoke's EKS
-  cluster security group. hubspoke node groups set no launch-template security
-  groups, so nodes and VPC-CNI pods carry that group.
+- `components/pod-identity`: the role (trusted by `pods.eks.amazonaws.com`,
+  carrying the `tmdb-pod-boundary`) and the `aws_eks_pod_identity_association`.
+- `components/db-access-policy`: `rds:DescribeDBInstances` on the one
+  instance, `rds-db:connect` on exactly `dbuser:<resource-id>/orders_api`.
+- `components/db-iam-users`: a Kubernetes Job, itself on Pod Identity, reads
+  the RDS-managed master secret and runs `CREATE ROLE orders_api LOGIN; GRANT
+  rds_iam`. The master password never enters OpenTofu state or CI.
+- The DB security group admits 5432 only from the spoke's cluster security
+  group (hubspoke's nodes, and so their pods, carry it).
 
-## Repo tour
+## IAM: this project is walled off from hubspoke
 
-| Path | What |
-|---|---|
-| `config.tm.hcl` | Account ids/regions (must match hubspoke), derived hubspoke names, provider pins |
-| `components/providers` | `terraform` block (S3 backend in the hubspoke bucket under the `tmdb/` prefix), aws provider via `tmhs-deploy`, optional kubernetes provider (exec auth to the spoke) |
-| `components/rds-postgres` | Subnet group, SG, `aws_db_instance` with `iam_database_authentication_enabled` + `manage_master_user_password`; sharing outputs |
-| `components/db-iam-users` | Pod Identity role + Job that runs `CREATE ROLE … LOGIN; GRANT rds_iam …` |
-| `components/db-connection` | Outputs-sharing inputs from a db instance stack (`var.db_address`, `var.db_resource_id`, …) |
-| `components/pod-identity-db-access` | Workload IAM role + `rds-db:connect` + Pod Identity association |
-| `components/db-client-app` | Namespace, ServiceAccount, Deployment that logs in with a fresh token every 30s |
-| `bundles/postgres-db` | `instance` + `users` stacks |
-| `bundles/db-workload` | `app` stack: `db-connection` + `pod-identity-db-access` + `db-client-app` |
-| `_scaffold-*.tm.yml` | The two hand-written instances |
-| `stacks/` | Generated. Do not edit |
+Each account has **this project's own** state bucket and deploy role, created
+by `account-bootstrap`. Nothing here uses hubspoke's `tmhs-deploy` role or
+`tmhs-state-*` bucket; the only coupling is looking up the cluster, VPC and
+subnets by name.
 
-### How the workload finds its database
+| | hubspoke | this project |
+|---|---|---|
+| State | `tmhs-state-<env>-<acct>` | `tmdb-state-<env>-<acct>` |
+| Deploy role | `tmhs-deploy` | `tmdb-deploy` |
+| EKS access entry | `tmhs-deploy` | `tmdb-deploy` (its own) |
+| Who may deploy | hubspoke's trust list | holders of `tmdb-developer` |
 
-`db-workload` takes `database: orders`, the `name` of a `postgres-db` instance,
-and derives everything else from it:
+**A developer on this project** gets the `tmdb-developer` managed policy in
+each account they work in (e.g. via an SSO permission set; dev and prd for
+someone with prod access). It grants exactly `sts:AssumeRole` on
+`tmdb-deploy`. As `tmdb-deploy` they can read and change this project's code
+paths' state and resources in that environment, and:
 
-- **Outputs-sharing**: `from_stack_id = "<env>-db-orders-instance"`. Stack ids
-  are seeded from stack paths by `make/seed-ids.sh`
-  (`stacks/dev/db/orders/instance` → `dev-db-orders-instance`), so both bundles
-  can compute them and nothing is hand-wired.
-- **Ordering**: `after = ["tag:env-<env>:db-orders:db-users"]`, so the login
-  role exists before the first pod starts.
+- **cannot touch hubspoke's state**: `tmdb-deploy` has explicit **Deny** on
+  `tmhs-state-*`, `tmhs-locks-*` and assuming/passing `tmhs-*` roles, so no
+  later grant reopens them;
+- **cannot mint a stronger pod role**: it may create IAM roles only under
+  `tmdb-<env>-*` and only with `tmdb-pod-boundary` attached (master-secret
+  read, `rds:DescribeDBInstances` on `tmdb-<env>-*`, `rds-db:connect`), and is
+  denied removing or rewriting boundaries;
+- is otherwise scoped by name: RDS `tmdb-<env>-*`, secrets `rds!db-*` /
+  `tmdb-<env>-*`, Pod Identity on its spoke only.
 
-`db_user` must be listed in that database's `iam_users`. Adding a second app
-means adding its user to `_scaffold-db-orders.tm.yml` and writing one more
-`_scaffold-workload-*.tm.yml`.
+The MiniStack e2e test checks these walls from the developer's side (see
+below). `components/account-bootstrap/roles.tm.hcl` is the full policy.
 
 ## Prerequisites
 
-- [terramate-eks-hubspoke](https://github.com/ImIOImI/terramate-eks-hubspoke)
-  applied for `dev` (and `prd` if you want it): bootstrap plus the `eks`
-  stacks. This repo looks up `tmhs-eks-<env>` by name and assumes
-  `tmhs-deploy`, which has cluster-admin on the spokes.
+- terramate-eks-hubspoke applied for the env (its spoke cluster), and this
+  repo's `service/applicationset.yaml` applied to its hub's ArgoCD once
+  (`kubectl apply -n argocd -f service/applicationset.yaml`): the platform's
+  onboarding step.
 - The same account ids in `config.tm.hcl` as in hubspoke's.
-- Terramate `0.17.x` (CI uses `0.17.4`), OpenTofu `1.13.9`, AWS CLI (the
-  kubernetes provider uses `aws eks get-token`).
+- Terramate `0.17.x` (CI: `0.17.4`), OpenTofu `1.13.9`, AWS CLI.
 
 ## Deploy
 
+### 1. Bootstrap each account (once, admin credentials)
+
 ```bash
-make generate              # no-op on a clean clone; run after editing scaffolds/bundles
-make deploy ENV=dev        # instance -> users -> orders-api, init+apply per stack
+cd infra/dev/bootstrap && tofu init && tofu apply && cd -
 ```
 
-`deploy` is the Terramate script in `scripts.tm.hcl`. It runs `tofu init` +
-`tofu apply` per stack in graph order with outputs-sharing on, so each
-producer is applied before its consumer initialises. The RDS create takes
-~5-10 minutes.
+State starts local because the bucket does not exist yet. Then flip
+`state_backend: s3` in `_scaffold-account-bootstrap.tm.yml`, `make generate`,
+and `tofu init -migrate-state` in each bootstrap dir. Attach the
+`tmdb-developer` policy (output `developer_policy_arn`) to whoever deploys.
+
+### 2. Everything else (as tmdb-deploy)
+
+```bash
+make generate        # no-op on a clean clone; run after editing scaffolds/bundles
+make deploy ENV=dev  # db instance -> db users -> workload; init+apply per stack
+```
+
+Your credentials only need `tmdb-developer`: every stack's backend and
+providers assume `tmdb-deploy` themselves. ArgoCD then syncs
+`service/orders-api/kustomize/dev` from `main`.
 
 ### See it work
 
 ```bash
-aws eks update-kubeconfig --name tmhs-eks-dev \
-  --role-arn arn:aws:iam::222222222222:role/tmhs-deploy --region us-east-1
-
-kubectl -n tmdb-dev-orders-db-admin logs job/$(kubectl -n tmdb-dev-orders-db-admin get jobs -o name | cut -d/ -f2)
-# ready: orders_api
-
-kubectl -n orders-api logs deploy/orders-api -f
-# connected as orders_api, heartbeats=1
-# connected as orders_api, heartbeats=2
+kubectl -n orders-api port-forward svc/orders-api 8080:80
+curl -XPOST localhost:8080/orders -d '{"item":"widget","quantity":3}'
+curl localhost:8080/orders
+curl localhost:8080/whoami   # {"db_user":"orders_api","aws_identity":"arn:aws:sts::…:assumed-role/tmdb-dev-orders-api/…"}
 ```
 
-To prove the password-free path is the only way in, delete the association
-(`aws eks delete-pod-identity-association …`) and restart the pod. Token
-minting then fails and the pod crash-loops.
+### Releasing the service
 
-## Promote dev → prd
+Bump `service/orders-api/src/VERSION` and `image_tag` in
+`_scaffold-workload-orders-api.tm.yml` together, `make generate`, merge. The
+`image` workflow pushes `ghcr.io/imioimi/terramate-db-workload-identity/orders-api:<VERSION>`
+(and refuses to overwrite an existing tag); ArgoCD rolls the new pin out.
 
-`prd` sets `promote_from = "dev"`. Per-environment overrides live under
-`environments:` in each scaffold (e.g. `prd` keeps 7 days of backups and runs
-2 replicas). To change something in dev first, add it under
-`environments.dev.inputs`, apply, then move it up to `spec.inputs`.
+## MiniStack tests
+
+```bash
+make ci        # ~25 min from cold; needs Docker
+make ci-down
+```
+
+[`MINISTACK.md`](MINISTACK.md) has the details. In short, on hubspoke's local
+`ci-hub` + `ci-dev` with `AUTH=true` (IAM policies, EKS access entries and
+`rds-db:connect` enforced), `make/e2e.sh` checks:
+
+1. **The IAM wall**, as `tmdb-deploy`: this project's state is readable;
+   hubspoke's state bucket and `tmhs-deploy` are not; an unbounded pod role
+   cannot be created.
+2. **The GitOps path**: the hub ArgoCD's `orders-api-ci-dev` Application is
+   Synced/Healthy; `orders-api` creates and lists orders, logged in as
+   `orders_api` through its own role.
+3. **The database refuses everything else**: a correctly signed token from an
+   identity without `rds-db:connect`, and a plain password.
+
+The `ministack` workflow runs this on every PR.
 
 ## Teardown
 
 ```bash
-terramate run --reverse --tags env-dev --enable-sharing -- tofu destroy
-terramate run --reverse --tags env-prd --enable-sharing -- tofu destroy
+terramate run --reverse --tags env-dev --no-tags bootstrap --enable-sharing -- tofu destroy
 ```
 
-Destroy this repo's stacks **before** destroying the hubspoke clusters. The
-kubernetes provider needs the cluster to delete the namespaces.
+Remove the Application (or the ApplicationSet) first so ArgoCD does not
+re-create the Deployment, and destroy this repo's stacks before the hubspoke
+clusters. The bootstrap stack goes last, with admin credentials.
 
 ## Production deltas
 
 | Demo | Production |
 |---|---|
-| `apk add aws-cli` at container start | Bake an image, or use an SDK (`boto3` / `@aws-sdk/rds-signer`) in the app |
+| `tmdb-deploy` is cluster-admin on the spoke (the stacks create namespaces) | Platform-created namespaces + a namespace-scoped `AmazonEKSAdminPolicy` |
+| Trust on `tmdb-deploy` is the account root + `tmdb-developer` | Add a GitHub OIDC role for this repo's CI, also via `tmdb-developer` |
+| `rds:*` on `tmdb-<env>-*`, broad `ec2` SG actions | Tag-conditioned (`aws:ResourceTag/Project`) |
 | `sslmode=require` | `verify-full` with the RDS CA bundle |
 | `deletion_protection = false`, `skip_final_snapshot = true` | On, with a final snapshot |
-| Workload applied by OpenTofu | Ship the Deployment via the hub's ArgoCD; keep only IAM + association in OpenTofu |
-| Single-AZ `db.t4g.micro` | Multi-AZ, sized, Performance Insights |
-| Static CI only | Add a plan job. hubspoke's `tmhs-gha-ci` role trusts only that repo, so add this repo to its trust policy first |
+| Single-AZ `db.t4g.micro` | Multi-AZ, sized |
 
 ## Caveats
 
-- **Not applied against live AWS from this repo yet.** Generation, `tofu fmt`
-  and `tofu validate` pass for every stack. Check that `engine_version`
-  (`17.6`) is offered in your region first:
+- **Real AWS is not applied from this repo yet.** CI runs generation, `tofu
+  validate` on every stack and the full MiniStack apply. Check `engine_version`
+  (`17.6`) is offered in your region:
   `aws rds describe-db-engine-versions --engine postgres --engine-version 17.6`.
-- **Data lookups, not sharing, for hubspoke resources.** Outputs-sharing works
-  only inside one repo, so the cluster, VPC and private subnets
-  (`kubernetes.io/role/internal-elb=1`) are looked up by name at plan time. A
-  plan therefore needs the spoke to exist.
-- **Greenfield previews** need `--enable-sharing --mock-on-fail` until the
-  instance stack is applied. Mocks feed only resource arguments, never data
-  lookups.
+- **hubspoke resources are looked up by name**: the cluster, and from it the
+  VPC, private subnets and cluster security group, so a plan needs the spoke
+  to exist. Outputs-sharing is used only inside this repo.
+- **MiniStack divergences** (Pod Identity credentials, RDS-managed master
+  password) are listed in [`MINISTACK.md`](MINISTACK.md).

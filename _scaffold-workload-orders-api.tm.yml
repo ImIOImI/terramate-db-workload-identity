@@ -1,5 +1,6 @@
-# db-workload BundleInstance: binds to the `orders` postgres-db instance by
-# name, in the same environment.
+# db-workload BundleInstance: orders-api's AWS side under
+# service/orders-api/infra/<env>/workload, bound to the `orders` database.
+# On MiniStack the image is orders-api:local (make ci-image).
 apiVersion: terramate.io/cli/v1
 kind: BundleInstance
 metadata:
@@ -10,9 +11,12 @@ spec:
     name: orders-api
     database: orders
     db_user: orders_api
+    image: ghcr.io/imioimi/terramate-db-workload-identity/orders-api
+    image_tag: "0.1.0"            # = service/orders-api/src/VERSION
 environments:
   dev:
     inputs: {}
   prd:
-    inputs:
-      replicas: 2
+    inputs: {}
+  ci-dev:
+    inputs: {}

@@ -1,0 +1,27 @@
+# DB connection settings and the image arrive from the components the infra
+# bundles generate (infra/<env>/**/overlay), not from here.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-api
+spec:
+  replicas: 1
+  template:
+    spec:
+      serviceAccountName: orders-api
+      containers:
+        - name: app
+          image: orders-api
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true

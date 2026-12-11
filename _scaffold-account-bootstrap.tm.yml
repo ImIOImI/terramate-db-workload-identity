@@ -1,0 +1,17 @@
+# account-bootstrap BundleInstance: one per spoke account. Apply first, with
+# that account's admin credentials (README: Bootstrap).
+apiVersion: terramate.io/cli/v1
+kind: BundleInstance
+metadata:
+  name: account-bootstrap
+spec:
+  source: /bundles/account-bootstrap
+  inputs:
+    state_backend: local          # flip to s3 after the first apply + tofu init -migrate-state
+environments:
+  dev:
+    inputs: {}
+  prd:
+    inputs: {}
+  ci-dev:
+    inputs: {}

@@ -37,3 +37,16 @@ jobs:
 
       - name: tofu validate (offline)
         run: make validate
+
+  app:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: service/orders-api/src/go.mod
+          cache-dependency-path: service/orders-api/src/go.sum
+      - name: vet + unit tests
+        run: make test
