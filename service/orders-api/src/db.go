@@ -21,16 +21,16 @@ import (
 // instance id instead). There is no PGPASSWORD: tokens last 15 minutes, so one
 // is minted per new connection.
 func newPool(ctx context.Context, awsCfg aws.Config) (*pgxpool.Pool, error) {
-	cfg, err := pgxpool.ParseConfig("")
-	if err != nil {
-		return nil, err
-	}
-	if id := os.Getenv("DB_INSTANCE_ID"); id != "" && os.Getenv("PGHOST") == "" {
-		host, port, err := lookupEndpoint(ctx, rds.NewFromConfig(awsCfg), id)
-		if err != nil {
+	host, port := os.Getenv("PGHOST"), uint16(0)
+	if id := os.Getenv("DB_INSTANCE_ID"); id != "" && host == "" {
+		var err error
+		if host, port, err = lookupEndpoint(ctx, rds.NewFromConfig(awsCfg), id); err != nil {
 			return nil, err
 		}
-		cfg.ConnConfig.Host, cfg.ConnConfig.Port = host, port
+	}
+	cfg, err := poolConfig(host, port)
+	if err != nil {
+		return nil, err
 	}
 	cfg.BeforeConnect = func(ctx context.Context, cc *pgx.ConnConfig) error {
 		endpoint := net.JoinHostPort(cc.Host, strconv.Itoa(int(cc.Port)))
@@ -42,6 +42,20 @@ func newPool(ctx context.Context, awsCfg aws.Config) (*pgxpool.Pool, error) {
 		return nil
 	}
 	return pgxpool.NewWithConfig(ctx, cfg)
+}
+
+// poolConfig parses the host into the config, rather than setting it
+// afterwards, because pgx derives TLS (from PGSSLMODE) per parsed host: a
+// host-less parse defaults to a Unix socket with TLS off.
+func poolConfig(host string, port uint16) (*pgxpool.Config, error) {
+	var conn string
+	if host != "" {
+		conn = "host=" + host
+		if port != 0 {
+			conn += " port=" + strconv.Itoa(int(port))
+		}
+	}
+	return pgxpool.ParseConfig(conn)
 }
 
 type rdsDescriber interface {

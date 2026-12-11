@@ -33,7 +33,7 @@ as_developer() {
 echo "── 1. IAM wall (as tmdb-deploy)"
 expect_ok   "reads this project's state"            as_developer aws s3 ls "s3://tmdb-state-ci-dev-$ACCT/stacks/by-id/service-orders-api-infra-ci-dev-db-orders-instance/"
 # Control: the object exists, so the deny below is IAM, not a missing key.
-expect_ok   "hubspoke's state exists (as the account admin)" aws s3 cp "s3://tmhs-state-ci-dev-$ACCT/stacks/by-id/ci-dev-eks-cluster/terraform.tfstate" /dev/null
+expect_ok   "hubspoke's state exists (as the account admin)" aws s3 cp "s3://tmhs-state-ci-dev-$ACCT/stacks/by-id/ci-dev-eks-cluster/terraform.tfstate" -
 expect_deny "cannot list hubspoke's state bucket"    as_developer aws s3 ls "s3://tmhs-state-ci-dev-$ACCT/"
 expect_deny "cannot read hubspoke's state"           as_developer aws s3 cp "s3://tmhs-state-ci-dev-$ACCT/stacks/by-id/ci-dev-eks-cluster/terraform.tfstate" -
 expect_deny "cannot assume hubspoke's deploy role"   as_developer aws sts assume-role --role-arn "arn:aws:iam::$ACCT:role/tmhs-deploy" --role-session-name e2e
@@ -83,8 +83,16 @@ psql_in_cluster() { # $1 = password
 # tmdb-deploy holds no rds-db:connect, so its token must be refused even
 # though it is a valid, correctly signed token for orders_api.
 foreign_token=$(as_developer aws rds generate-db-auth-token --hostname "$host" --port "$port" --username orders_api)
-expect_deny "token from an identity without rds-db:connect" psql_in_cluster "$foreign_token"
-expect_deny "plain password for orders_api"                 psql_in_cluster "not-a-token"
+# Refused by authentication, not by TLS or the network.
+expect_auth_refused() {
+  local what=$1 out
+  if out=$(psql_in_cluster "$2" 2>&1); then fail "$what (logged in)"
+  elif grep -qi "authentication failed" <<<"$out"; then pass "$what"
+  else fail "$what (refused for another reason)"; echo "$out" | tail -3
+  fi
+}
+expect_auth_refused "token from an identity without rds-db:connect" "$foreign_token"
+expect_auth_refused "plain password for orders_api"                 "not-a-token"
 
 echo
 if ((failures)); then echo "$failures check(s) failed"; exit 1; fi

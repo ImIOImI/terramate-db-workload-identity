@@ -35,3 +35,23 @@ func TestLookupEndpointNotReady(t *testing.T) {
 		t.Fatal("want error for an instance without an endpoint")
 	}
 }
+
+func TestPoolConfigUsesTLSForLookedUpHost(t *testing.T) {
+	t.Setenv("PGHOST", "")
+	t.Setenv("PGSSLMODE", "require")
+	cfg, err := poolConfig("10.0.0.5", 5432)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ConnConfig.Host != "10.0.0.5" || cfg.ConnConfig.Port != 5432 {
+		t.Fatalf("got %s:%d", cfg.ConnConfig.Host, cfg.ConnConfig.Port)
+	}
+	if cfg.ConnConfig.TLSConfig == nil {
+		t.Fatal("sslmode=require but no TLS config: RDS IAM logins need TLS")
+	}
+	for _, fb := range cfg.ConnConfig.Fallbacks {
+		if fb.TLSConfig == nil {
+			t.Fatal("plaintext fallback with sslmode=require")
+		}
+	}
+}
