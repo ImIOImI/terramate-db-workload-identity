@@ -190,13 +190,22 @@ paths' state and resources in that environment, and:
   `tmhs-state-*`, `tmhs-locks-*` and assuming/passing `tmhs-*` roles, so no
   later grant reopens them;
 - **cannot mint a stronger pod role**: it may create IAM roles only under
-  `tmdb-<env>-*` and only with `tmdb-pod-boundary` attached (master-secret
-  read, `rds:DescribeDBInstances` on `tmdb-<env>-*`, `rds-db:connect`), and is
-  denied removing or rewriting boundaries;
-- is otherwise scoped by name: RDS `tmdb-<env>-*`, secrets `rds!db-*` /
-  `tmdb-<env>-*`, Pod Identity on its spoke only.
+  `tmdb-<env>-*` and only with `tmdb-pod-boundary` (services:
+  `rds:DescribeDBInstances` on `tmdb-<env>-*`, `rds-db:connect`) or
+  `tmdb-db-admin-boundary` (read this env's RDS master secrets) attached, is
+  denied removing or rewriting boundaries, and is denied assuming
+  `tmdb-<env>-*` roles itself;
+- **cannot read other databases' master secrets**: RDS-managed `rds!db-*`
+  secrets are usable only when RDS tagged them as belonging to a
+  `tmdb-<env>-*` instance (`aws:rds:primaryDBInstanceArn`);
+- **cannot touch other projects' Pod Identity associations**: it creates them
+  tagged `Project=terramate-db-workload-identity` and may update, delete or
+  untag only those;
+- is otherwise scoped by name: RDS `tmdb-<env>-*`, secrets `tmdb-<env>-*`,
+  Pod Identity on its spoke only.
 
-The MiniStack e2e test checks these walls from the developer's side (see
+`tofu test` (in `make validate`, mocked providers) asserts these policies in
+every bootstrap stack. The MiniStack e2e test checks these walls from the developer's side (see
 below). `components/account-bootstrap/roles.tm.hcl` is the full policy.
 
 ## Prerequisites
