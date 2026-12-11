@@ -12,6 +12,10 @@ define "bundle" "environments" {
 define "bundle" {
   alias = "${bundle.input.name.value}-${bundle.environment.id}"
 
+  input "service" {
+    type        = string
+    description = "owning service: stacks live under service/<service>/infra/<env>/db/<name>"
+  }
   input "name" {
     type        = string
     description = "database name; also keys the stack paths, ids and tags (db-<name>) that db-workload bundles bind to"
@@ -47,17 +51,16 @@ define "bundle" {
   }
 }
 
-# Stack ids are seeded from paths by make/seed-ids.sh
-# (/stacks/<env>/db/<name>/<label> -> <env>-db-<name>-<label>), so the
+# Stack ids are their paths with "/" -> "-" (make/seed-ids.sh), so the
 # from_stack_id values below and in db-workload are derived, not wired.
 
 define bundle stack "instance" {
   metadata {
-    path        = "/stacks/${bundle.environment.id}/db/${bundle.input.name.value}/instance"
+    path        = "/service/${bundle.input.service.value}/infra/${bundle.environment.id}/db/${bundle.input.name.value}/instance"
     name        = "db-${bundle.input.name.value}-instance-${bundle.environment.id}"
     description = "RDS PostgreSQL ${bundle.input.name.value} on ${global.accounts[bundle.environment.id].cluster_name}"
     tags = tm_concat(
-      ["db", "db-instance", "db-${bundle.input.name.value}", "env-${bundle.environment.id}"],
+      ["db", "db-instance", "db-${bundle.input.name.value}", "service-${bundle.input.service.value}", "env-${bundle.environment.id}"],
       global.accounts[bundle.environment.id].endpoint != "" ? ["local"] : [],
     )
     # tmdb-deploy and its state bucket come from this account's bootstrap.
@@ -75,6 +78,15 @@ define bundle stack "instance" {
       allocated_storage     = bundle.input.allocated_storage.value
       backup_retention_days = bundle.input.backup_retention_days.value
       local                 = global.accounts[bundle.environment.id].endpoint != ""
+    }
+  }
+
+  component "overlay" {
+    source = "/components/db-overlay"
+    inputs {
+      name       = bundle.input.name.value
+      identifier = "${global.project_prefix}-${bundle.environment.id}-${bundle.input.name.value}"
+      region     = global.accounts[bundle.environment.id].region
     }
   }
 
@@ -96,11 +108,11 @@ define bundle stack "instance" {
 
 define bundle stack "users" {
   metadata {
-    path        = "/stacks/${bundle.environment.id}/db/${bundle.input.name.value}/users"
+    path        = "/service/${bundle.input.service.value}/infra/${bundle.environment.id}/db/${bundle.input.name.value}/users"
     name        = "db-${bundle.input.name.value}-users-${bundle.environment.id}"
     description = "rds_iam login roles on ${bundle.input.name.value}"
     tags = tm_concat(
-      ["db", "db-users", "db-${bundle.input.name.value}", "env-${bundle.environment.id}"],
+      ["db", "db-users", "db-${bundle.input.name.value}", "service-${bundle.input.service.value}", "env-${bundle.environment.id}"],
       global.accounts[bundle.environment.id].endpoint != "" ? ["local"] : [],
     )
     after = ["tag:env-${bundle.environment.id}:db-${bundle.input.name.value}:db-instance"]
@@ -112,7 +124,7 @@ define bundle stack "users" {
       identifier        = "${global.project_prefix}-${bundle.environment.id}-${bundle.input.name.value}"
       region            = global.accounts[bundle.environment.id].region
       iam_users         = bundle.input.iam_users.value
-      instance_stack_id = "${bundle.environment.id}-db-${bundle.input.name.value}-instance"
+      instance_stack_id = "service-${bundle.input.service.value}-infra-${bundle.environment.id}-db-${bundle.input.name.value}-instance"
       image             = bundle.input.admin_image.value
       local_aws_config  = global.accounts[bundle.environment.id].endpoint != ""
     }

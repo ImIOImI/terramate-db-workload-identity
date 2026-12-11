@@ -15,7 +15,7 @@ concurrency:
 jobs:
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     env:
@@ -41,7 +41,7 @@ jobs:
       - name: MiniStack (AUTH=true)
         run: make ci-up
 
-      - name: hubspoke ci-dev spoke
+      - name: hubspoke ci-hub + ci-dev spoke
         run: make ci-spoke
 
       - name: account bootstrap
@@ -53,6 +53,11 @@ jobs:
       - name: db + workload stacks (as tmdb-deploy)
         run: make ci-deploy
 
+      - name: onboard the ApplicationSet onto ci-hub
+        env:
+          APPSET_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: make ci-argo
+
       - name: end-to-end checks
         run: make ci-test
 
@@ -62,8 +67,7 @@ jobs:
           set +e
           docker ps -a
           docker logs ministack 2>&1 | tail -150
-          export AWS_ACCESS_KEY_ID=000000000098 AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1 AWS_ENDPOINT_URL=http://localhost:4566
-          aws eks update-kubeconfig --name tmhs-eks-ci-dev --kubeconfig /tmp/kc && export KUBECONFIG=/tmp/kc
+          export KUBECONFIG=$(./make/kubeconfig.sh tmhs-eks-ci-dev 000000000098)
           kubectl get pods -A -o wide
           kubectl get events -A --sort-by=.lastTimestamp | tail -40
           for ns in orders-api tmdb-ci-dev-orders-db-admin; do
@@ -72,3 +76,5 @@ jobs:
               kubectl -n $ns logs $pod --all-containers --tail=80
             done
           done
+          KUBECONFIG=$(./make/kubeconfig.sh tmhs-eks-ci-hub 000000000099) kubectl -n argocd get applicationsets,applications -o wide
+          KUBECONFIG=$(./make/kubeconfig.sh tmhs-eks-ci-hub 000000000099) kubectl -n argocd get applicationset tmdb-services -o yaml | sed -n '/^status:/,$p'

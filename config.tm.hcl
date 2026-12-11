@@ -29,6 +29,10 @@ globals {
     }
   }
 
+  # MiniStack as pods in k3s reach it: a selector-less Service that
+  # make/ci-image.sh points at the MiniStack container.
+  ministack_in_cluster_endpoint = "http://ministack.ministack.svc.cluster.local:4566"
+
   ministack_services = ["s3", "dynamodb", "iam", "sts", "ec2", "eks", "rds", "secretsmanager"]
 
   terraform = {

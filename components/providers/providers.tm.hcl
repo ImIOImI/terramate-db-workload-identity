@@ -22,7 +22,7 @@ generate_hcl "_tmgen-terraform.tf" {
         key          = "${component.input.state_key_prefix.value}/${terramate.stack.id}/terraform.tfstate"
         encrypt      = true
         use_lockfile = true
-        assume_role {
+        assume_role = {
           role_arn = component.input.role_arn.value
         }
       }
@@ -61,7 +61,7 @@ generate_hcl "_tmgen-terraform.tf" {
         endpoints = {
           for svc in ["s3", "dynamodb", "iam", "sts"] : svc => let.acct.endpoint
         }
-        assume_role {
+        assume_role = {
           role_arn = component.input.role_arn.value
         }
       }
@@ -199,10 +199,5 @@ generate_hcl "_tmgen-provider-kubernetes.tf" {
       }
     }
 
-    # MiniStack as pods see it (its Docker bridge address), not localhost.
-    variable "ministack_internal_endpoint" {
-      type        = string
-      description = "set by make ci-deploy"
-    }
   }
 }

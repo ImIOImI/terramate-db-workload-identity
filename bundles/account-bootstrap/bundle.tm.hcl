@@ -23,7 +23,7 @@ define "bundle" {
 # excluded from `make deploy` by tag.
 define bundle stack "bootstrap" {
   metadata {
-    path        = "/stacks/${bundle.environment.id}/bootstrap"
+    path        = "/infra/${bundle.environment.id}/bootstrap"
     name        = "bootstrap-${bundle.environment.id}"
     description = "tmdb state bucket, tmdb-deploy role, pod boundary, EKS access entry"
     tags = tm_concat(

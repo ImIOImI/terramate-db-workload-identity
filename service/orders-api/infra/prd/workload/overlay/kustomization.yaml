@@ -1,0 +1,29 @@
+"apiVersion": "kustomize.config.k8s.io/v1alpha1"
+"configMapGenerator":
+- "literals":
+  - "PGUSER=orders_api"
+  "name": "orders-api-identity"
+"images":
+- "name": "orders-api"
+  "newName": "ghcr.io/imioimi/terramate-db-workload-identity/orders-api"
+  "newTag": "0.1.0"
+"kind": "Component"
+"patches":
+- "patch": |
+    "apiVersion": "apps/v1"
+    "kind": "Deployment"
+    "metadata":
+      "name": "orders-api"
+    "spec":
+      "template":
+        "spec":
+          "containers":
+          - "envFrom":
+            - "configMapRef":
+                "name": "db-orders"
+            - "configMapRef":
+                "name": "orders-api-identity"
+            "name": "app"
+  "target":
+    "kind": "Deployment"
+    "name": "orders-api"

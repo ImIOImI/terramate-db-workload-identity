@@ -114,7 +114,7 @@ generate_hcl "_tmgen-db-iam-users.tf" {
                 condition = component.input.local_aws_config.value
                 for_each = {
                   AWS_CONFIG_FILE  = "/var/run/aws/config"
-                  AWS_ENDPOINT_URL = tm_hcl_expression("var.ministack_internal_endpoint")
+                  AWS_ENDPOINT_URL = global.ministack_in_cluster_endpoint
                 }
                 iterator = e
                 attributes = {

@@ -3,8 +3,9 @@
 #
 #   1. The IAM wall: as tmdb-deploy (what a developer holding tmdb-developer
 #      becomes) this project's state is readable and hubspoke's is not.
-#   2. The app: orders-api serves real requests, logged in as orders_api with
-#      an IAM token minted from its own role.
+#   2. The app: the hub ArgoCD deploys service/orders-api/kustomize/ci-dev
+#      through service/applicationset.yaml, and orders-api serves real
+#      requests, logged in as orders_api with an IAM token from its own role.
 #   3. The database refuses everything else: a token from an identity without
 #      rds-db:connect, and a plain password.
 set -euo pipefail
@@ -38,14 +39,23 @@ expect_deny "cannot create a pod role without the boundary" \
   as_developer aws iam create-role --role-name "tmdb-ci-dev-e2e-unbounded" \
     --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"pods.eks.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
 
-echo "── 2. orders-api (kubectl as tmdb-deploy, through its own EKS access entry)"
+echo "── 2. orders-api, deployed by the hub ArgoCD"
+hub_kc=$(./make/kubeconfig.sh tmhs-eks-ci-hub 000000000099)
+app_state() { KUBECONFIG=$hub_kc kubectl -n argocd get application orders-api-ci-dev \
+  -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || true; }
+for _ in $(seq 1 60); do [[ $(app_state) == Synced/Healthy ]] && break; sleep 10; done
+[[ $(app_state) == Synced/Healthy ]] && pass "Application orders-api-ci-dev Synced/Healthy" || {
+  fail "Application orders-api-ci-dev is '$(app_state)'"
+  KUBECONFIG=$hub_kc kubectl -n argocd get application orders-api-ci-dev -o yaml | sed -n '/^status:/,$p' | head -60
+}
+
+# Everything below talks to the spoke as tmdb-deploy, through its own access entry.
 export KUBECONFIG
-KUBECONFIG=$(mktemp)
-aws eks update-kubeconfig --name "$CLUSTER" --role-arn "arn:aws:iam::$ACCT:role/tmdb-deploy" --kubeconfig "$KUBECONFIG" >/dev/null
+KUBECONFIG=$(./make/kubeconfig.sh "$CLUSTER" "$ACCT" "arn:aws:iam::$ACCT:role/tmdb-deploy")
 
 job_ns=tmdb-ci-dev-orders-db-admin
 expect_ok "db-users job succeeded" kubectl -n "$job_ns" wait --for=condition=complete job --all --timeout=60s
-expect_ok "orders-api rolled out" kubectl -n orders-api rollout status deploy/orders-api --timeout=300s
+expect_ok "orders-api rolled out" kubectl -n orders-api rollout status deploy/orders-api --timeout=120s
 
 kubectl -n orders-api port-forward svc/orders-api 18080:80 >/dev/null 2>&1 &
 pf=$!

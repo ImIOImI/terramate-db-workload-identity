@@ -4,7 +4,8 @@
 #     are explicitly denied, so no later grant can reopen them
 #   - names: RDS, IAM, secrets and SGs under tmdb-<env>-*
 #   - pod roles: creatable only with tmdb-pod-boundary attached, which caps
-#     them at reading RDS master secrets and rds-db:connect; the boundary
+#     them at reading RDS master secrets, finding tmdb RDS instances and
+#     rds-db:connect; the boundary
 #     itself cannot be removed or edited by this role
 generate_hcl "_tmgen-deploy-role.tf" {
   lets {
@@ -175,6 +176,12 @@ generate_hcl "_tmgen-deploy-role.tf" {
               "arn:aws:secretsmanager:${let.region}:${let.acct}:secret:rds!db-*",
               "arn:aws:secretsmanager:${let.region}:${let.acct}:secret:${let.named}",
             ]
+          },
+          {
+            Sid      = "FindRdsInstances"
+            Effect   = "Allow"
+            Action   = "rds:DescribeDBInstances"
+            Resource = "arn:aws:rds:${let.region}:${let.acct}:db:${let.named}"
           },
           {
             Sid      = "ConnectToRds"

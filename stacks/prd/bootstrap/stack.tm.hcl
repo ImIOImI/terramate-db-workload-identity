@@ -1,3 +1,0 @@
-stack {
-  id = "prd-bootstrap"
-}
