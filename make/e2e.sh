@@ -76,7 +76,7 @@ YAML
     [[ -n $msg ]] && break; sleep 5
   done
   KUBECONFIG=$hub_kc kubectl -n argocd delete application "$name" --wait=false >/dev/null 2>&1 || true
-  [[ $msg == *"not permitted"* ]] && pass "$1" || fail "$1 (condition: '${msg:-none}')"
+  [[ $msg == *"do not match any of the allowed destinations"* ]] && pass "$1" || fail "$1 (condition: '${msg:-none}')"
 }
 expect_project_refuses "project refuses kube-system on a spoke"   "$spoke_server" kube-system
 expect_project_refuses "project refuses the argocd namespace"     "$spoke_server" argocd
