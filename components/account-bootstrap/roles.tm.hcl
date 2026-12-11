@@ -3,10 +3,10 @@
 #   - state: this project's bucket only; hubspoke's state, locks and roles
 #     are explicitly denied, so no later grant can reopen them
 #   - names: RDS, IAM, secrets and SGs under tmdb-<env>-*
-#   - pod roles: creatable only with tmdb-pod-boundary attached, which caps
-#     them at reading RDS master secrets, finding tmdb RDS instances and
-#     rds-db:connect; the boundary
-#     itself cannot be removed or edited by this role
+#   - pod roles: creatable only with tmdb-pod-boundary (services: find tmdb
+#     RDS instances, rds-db:connect) or tmdb-db-admin-boundary (read tmdb RDS
+#     master secrets) attached; boundaries cannot be removed or edited, and
+#     this role cannot assume the pod roles it creates
 generate_hcl "_tmgen-deploy-role.tf" {
   lets {
     acct    = component.input.account.value.account_id
@@ -18,6 +18,9 @@ generate_hcl "_tmgen-deploy-role.tf" {
     cluster = "arn:aws:eks:${component.input.account.value.region}:${component.input.account.value.account_id}:cluster/${component.input.account.value.cluster_name}"
     local   = component.input.account.value.endpoint != ""
     hs      = component.input.platform_prefix.value
+    project = component.input.project.value
+    # Value RDS tags its managed master secrets with (aws:rds:primaryDBInstanceArn).
+    db_arns = "arn:aws:rds:${component.input.account.value.region}:${component.input.account.value.account_id}:db:${component.input.prefix.value}-${component.input.env.value}-*"
   }
   content {
     resource "aws_iam_role" "deploy" {
@@ -52,13 +55,31 @@ generate_hcl "_tmgen-deploy-role.tf" {
             Resource = let.cluster
           },
           {
-            Sid    = "PodIdentity"
-            Effect = "Allow"
-            Action = [
-              "eks:CreatePodIdentityAssociation", "eks:DescribePodIdentityAssociation", "eks:UpdatePodIdentityAssociation",
-              "eks:DeletePodIdentityAssociation", "eks:ListPodIdentityAssociations", "eks:TagResource",
-            ]
+            Sid      = "PodIdentityRead"
+            Effect   = "Allow"
+            Action   = ["eks:DescribePodIdentityAssociation", "eks:ListPodIdentityAssociations", "eks:ListTagsForResource"]
             Resource = [let.cluster, "arn:aws:eks:${let.region}:${let.acct}:podidentityassociation/${component.input.account.value.cluster_name}/*"]
+          },
+          {
+            Sid       = "PodIdentityCreateOwn"
+            Effect    = "Allow"
+            Action    = ["eks:CreatePodIdentityAssociation", "eks:TagResource"]
+            Resource  = [let.cluster, "arn:aws:eks:${let.region}:${let.acct}:podidentityassociation/${component.input.account.value.cluster_name}/*"]
+            Condition = { StringEquals = { "aws:RequestTag/Project" = let.project } }
+          },
+          {
+            Sid       = "PodIdentityChangeOwn"
+            Effect    = "Allow"
+            Action    = ["eks:UpdatePodIdentityAssociation", "eks:DeletePodIdentityAssociation", "eks:UntagResource"]
+            Resource  = "arn:aws:eks:${let.region}:${let.acct}:podidentityassociation/${component.input.account.value.cluster_name}/*"
+            Condition = { StringEquals = { "aws:ResourceTag/Project" = let.project } }
+          },
+          {
+            Sid       = "PodIdentityKeepOthersTags"
+            Effect    = "Deny"
+            Action    = "eks:TagResource"
+            Resource  = "arn:aws:eks:${let.region}:${let.acct}:podidentityassociation/*"
+            Condition = { StringNotEquals = { "aws:ResourceTag/Project" = let.project }, Null = { "aws:ResourceTag/Project" = "false" } }
           },
           {
             Sid    = "PodRoles"
@@ -71,11 +92,14 @@ generate_hcl "_tmgen-deploy-role.tf" {
             Resource = "arn:aws:iam::${let.acct}:role/${let.named}"
           },
           {
-            Sid       = "CreatePodRolesOnlyWithBoundary"
-            Effect    = "Allow"
-            Action    = "iam:CreateRole"
-            Resource  = "arn:aws:iam::${let.acct}:role/${let.named}"
-            Condition = { StringEquals = { "iam:PermissionsBoundary" = "arn:aws:iam::${let.acct}:policy/${let.p}-pod-boundary" } }
+            Sid      = "CreatePodRolesOnlyWithBoundary"
+            Effect   = "Allow"
+            Action   = "iam:CreateRole"
+            Resource = "arn:aws:iam::${let.acct}:role/${let.named}"
+            Condition = { StringEquals = { "iam:PermissionsBoundary" = [
+              "arn:aws:iam::${let.acct}:policy/${let.p}-pod-boundary",
+              "arn:aws:iam::${let.acct}:policy/${let.p}-db-admin-boundary",
+            ] } }
           },
           {
             Sid       = "PassPodRolesToEks"
@@ -95,6 +119,12 @@ generate_hcl "_tmgen-deploy-role.tf" {
             Effect   = "Deny"
             Action   = ["sts:AssumeRole", "sts:TagSession", "iam:PassRole"]
             Resource = "arn:aws:iam::*:role/${let.hs}-*"
+          },
+          {
+            Sid      = "DenyAssumingPodRoles"
+            Effect   = "Deny"
+            Action   = ["sts:AssumeRole", "sts:TagSession"]
+            Resource = "arn:aws:iam::${let.acct}:role/${let.named}"
           },
           {
             Sid      = "KeepBoundary"
@@ -143,6 +173,18 @@ generate_hcl "_tmgen-deploy-role.tf" {
             ]
           },
           {
+            Sid    = "DenyOtherRdsMasterSecrets"
+            Effect = "Deny"
+            Action = [
+              "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue", "secretsmanager:UpdateSecret",
+              "secretsmanager:UpdateSecretVersionStage", "secretsmanager:DeleteSecret", "secretsmanager:RestoreSecret",
+              "secretsmanager:RotateSecret", "secretsmanager:CancelRotateSecret", "secretsmanager:PutResourcePolicy",
+              "secretsmanager:DeleteResourcePolicy", "secretsmanager:UntagResource",
+            ]
+            Resource  = "arn:aws:secretsmanager:${let.region}:${let.acct}:secret:rds!db-*"
+            Condition = { StringNotLike = { "aws:ResourceTag/aws:rds:primaryDBInstanceArn" = let.db_arns } }
+          },
+          {
             Sid      = "MasterSecretSupport"
             Effect   = "Allow"
             Action   = ["secretsmanager:GetRandomPassword", "kms:DescribeKey"]
@@ -179,15 +221,6 @@ generate_hcl "_tmgen-deploy-role.tf" {
         Version = "2012-10-17"
         Statement = [
           {
-            Sid    = "ReadRdsMasterSecrets"
-            Effect = "Allow"
-            Action = "secretsmanager:GetSecretValue"
-            Resource = [
-              "arn:aws:secretsmanager:${let.region}:${let.acct}:secret:rds!db-*",
-              "arn:aws:secretsmanager:${let.region}:${let.acct}:secret:${let.named}",
-            ]
-          },
-          {
             Sid      = "FindRdsInstances"
             Effect   = "Allow"
             Action   = "rds:DescribeDBInstances"
@@ -198,6 +231,28 @@ generate_hcl "_tmgen-deploy-role.tf" {
             Effect   = "Allow"
             Action   = "rds-db:connect"
             Resource = "arn:aws:rds-db:${let.region}:${let.acct}:dbuser:*/*"
+          },
+        ]
+      })
+    }
+
+    resource "aws_iam_policy" "db_admin_boundary" {
+      name = "${let.p}-db-admin-boundary"
+      policy = jsonencode({
+        Version = "2012-10-17"
+        Statement = [
+          {
+            Sid       = "ReadRdsManagedMasterSecrets"
+            Effect    = "Allow"
+            Action    = "secretsmanager:GetSecretValue"
+            Resource  = "arn:aws:secretsmanager:${let.region}:${let.acct}:secret:rds!db-*"
+            Condition = { StringLike = { "aws:ResourceTag/aws:rds:primaryDBInstanceArn" = let.db_arns } }
+          },
+          {
+            Sid      = "ReadProjectSecrets"
+            Effect   = "Allow"
+            Action   = "secretsmanager:GetSecretValue"
+            Resource = "arn:aws:secretsmanager:${let.region}:${let.acct}:secret:${let.named}"
           },
         ]
       })

@@ -22,7 +22,7 @@ resource "aws_iam_role" "pod" {
     ]
   })
   name                 = "tmdb-dev-orders-db-admin"
-  permissions_boundary = "arn:aws:iam::222222222222:policy/tmdb-pod-boundary"
+  permissions_boundary = "arn:aws:iam::222222222222:policy/tmdb-db-admin-boundary"
 }
 resource "aws_eks_pod_identity_association" "pod" {
   cluster_name    = "tmhs-eks-dev"
