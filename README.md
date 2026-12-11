@@ -21,8 +21,10 @@ with **no database password anywhere in the service**:
 - **MiniStack tests** apply all of it on hubspoke's local `ci-hub` + `ci-dev`
   (real k3s, real Postgres, IAM enforced) and check it end to end, on every PR.
 
-> **Cost:** one `db.t4g.micro` RDS instance per environment (~$12/mo each), on
-> top of the hubspoke clusters. See [Teardown](#teardown).
+> **Cost:** one RDS instance per environment, sized per
+> [Database sizes](#database-sizes): `dev` (`s`, `db.t4g.small`) is roughly
+> $25/mo, `prd` (`m`, Multi-AZ `db.m7g.large`) roughly $300/mo, on top of the
+> hubspoke clusters. See [Teardown](#teardown).
 
 ---
 
@@ -119,6 +121,34 @@ sequenceDiagram
   rds_iam`. The master password never enters OpenTofu state or CI.
 - The DB security group admits 5432 only from the spoke's cluster security
   group (hubspoke's nodes, and so their pods, carry it).
+
+## Database sizes
+
+`postgres-db` takes a t-shirt `size` (default `s`). The presets are defined
+once, in `components/rds-postgres` (`sizes`):
+
+| Size | Instance | Storage (autoscale max) | Multi-AZ | Backups | Perf. Insights | Deletion protection + final snapshot |
+|---|---|---|---|---|---|---|
+| `xs` | `db.t4g.micro` | 20 GiB (50) | no | 1 day | no | no |
+| `s` | `db.t4g.small` | 20 GiB (100) | no | 3 days | no | no |
+| `m` | `db.m7g.large` | 100 GiB (500) | yes | 7 days | yes | yes |
+| `l` | `db.r7g.xlarge` | 250 GiB (1000) | yes | 14 days | yes | yes |
+| `xl` | `db.r7g.4xlarge` | 500 GiB (2000) | yes | 35 days | yes | yes |
+
+Sizes differ per environment in `_scaffold-db-orders.tm.yml`: `ci-dev` is
+`xs`, `dev` takes the default `s`, `prd` is `m`. To change one field without
+leaving the preset, use `overrides`:
+
+```yaml
+environments:
+  dev:
+    inputs:
+      overrides: { instance_class: db.t4g.medium }
+```
+
+An unknown size fails `terramate generate` with the list of valid ones. `m`
+and up refuse `tofu destroy` until `deletion_protection` is overridden to
+`false`, and leave a `<identifier>-final` snapshot.
 
 ## ArgoCD: one AppProject for every service
 
@@ -251,6 +281,10 @@ Remove the Application (or the ApplicationSet) first so ArgoCD does not
 re-create the Deployment, and destroy this repo's stacks before the hubspoke
 clusters. The bootstrap stack goes last, with admin credentials.
 
+`prd` is size `m`, so its database has deletion protection: set
+`overrides: { deletion_protection: false }` for `prd`, `make generate` and
+apply before destroying. Its final snapshot (`tmdb-prd-orders-final`) stays.
+
 ## Production deltas
 
 | Demo | Production |
@@ -259,8 +293,6 @@ clusters. The bootstrap stack goes last, with admin credentials.
 | Trust on `tmdb-deploy` is the account root + `tmdb-developer` | Add a GitHub OIDC role for this repo's CI, also via `tmdb-developer` |
 | `rds:*` on `tmdb-<env>-*`, broad `ec2` SG actions | Tag-conditioned (`aws:ResourceTag/Project`) |
 | `sslmode=require` | `verify-full` with the RDS CA bundle |
-| `deletion_protection = false`, `skip_final_snapshot = true` | On, with a final snapshot |
-| Single-AZ `db.t4g.micro` | Multi-AZ, sized |
 
 ## Caveats
 
