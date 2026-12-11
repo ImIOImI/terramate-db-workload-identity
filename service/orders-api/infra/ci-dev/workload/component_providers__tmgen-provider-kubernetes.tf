@@ -9,22 +9,13 @@ provider "kubernetes" {
   exec {
     api_version = "client.authentication.k8s.io/v1beta1"
     args = [
-      "eks",
-      "get-token",
-      "--cluster-name",
       "tmhs-eks-ci-dev",
-      "--region",
-      "us-east-1",
-      "--role-arn",
+      "000000000098",
       "arn:aws:iam::000000000098:role/tmdb-deploy",
-      "--endpoint-url",
-      "http://localhost:4566",
     ]
-    command = "aws"
+    command = "../../../../../make/eks-token.sh"
     env = {
-      AWS_ACCESS_KEY_ID     = "000000000098"
-      AWS_ENDPOINT_URL_STS  = "http://localhost:4566"
-      AWS_SECRET_ACCESS_KEY = "test"
+      MINISTACK_ENDPOINT = "http://localhost:4566"
     }
   }
 }

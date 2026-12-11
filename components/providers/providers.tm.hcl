@@ -167,7 +167,8 @@ generate_hcl "_tmgen-provider-kubernetes.tf" {
 }
 
 # MiniStack's k3s checks exec tokens through its TokenReview webhook and, with
-# AUTH=true, applies the role's EKS access entry.
+# AUTH=true, applies the role's EKS access entry. make/eks-token.sh assumes the
+# role against MiniStack, then presigns for the real STS host the webhook wants.
 generate_hcl "_tmgen-provider-kubernetes.tf" {
   condition = component.input.kubernetes.value && component.input.account.value.endpoint != ""
   lets {
@@ -183,21 +184,10 @@ generate_hcl "_tmgen-provider-kubernetes.tf" {
       cluster_ca_certificate = base64decode(data.aws_eks_cluster.spoke.certificate_authority[0].data)
       exec {
         api_version = "client.authentication.k8s.io/v1beta1"
-        command     = "aws"
-        args = [
-          "eks", "get-token",
-          "--cluster-name", let.acct.cluster_name,
-          "--region", let.acct.region,
-          "--role-arn", component.input.role_arn.value,
-          "--endpoint-url", let.acct.endpoint,
-        ]
-        env = {
-          AWS_ACCESS_KEY_ID     = let.acct.account_id
-          AWS_SECRET_ACCESS_KEY = "test"
-          AWS_ENDPOINT_URL_STS  = let.acct.endpoint
-        }
+        command     = "${terramate.stack.path.to_root}/make/eks-token.sh"
+        args        = [let.acct.cluster_name, let.acct.account_id, component.input.role_arn.value]
+        env         = { MINISTACK_ENDPOINT = let.acct.endpoint }
       }
     }
-
   }
 }
