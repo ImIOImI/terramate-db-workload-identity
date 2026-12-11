@@ -38,6 +38,10 @@ ci-up: ## MiniStack with AUTH=true (IAM policies enforced)
 ci-spoke: ## hubspoke's ci-dev spoke (network, k3s cluster, nodes) from a pinned checkout in .hubspoke/
 	./make/ci-spoke.sh "$(HUBSPOKE_REPO)" "$(HUBSPOKE_REF)"
 
+# Local-only targets skip Terramate's git safeguards: a PR checkout is a merge
+# commit, and nothing here touches real environments.
+ci-bootstrap ci-deploy: export TM_DISABLE_SAFEGUARDS = git
+
 ci-bootstrap: ## this project's IAM + state bucket in the ci-dev account
 	terramate script run --tags env-ci-dev:bootstrap deploy
 
