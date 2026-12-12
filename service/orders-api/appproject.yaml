@@ -16,9 +16,10 @@ spec:
   description: orders-api from terramate-db-workload-identity (service/orders-api/kustomize/<env>)
   sourceRepos:
     - https://github.com/ImIOImI/terramate-db-workload-identity.git
+  # One entry: "!<server>" matches every other server, so a separate
+  # { server: "!...", namespace: "*" } would allow every namespace on spokes.
   destinations:
-    - { server: "*", namespace: orders-api }
-    - { server: "!https://kubernetes.default.svc", namespace: "*" }
+    - { server: "!https://kubernetes.default.svc", namespace: orders-api }
   clusterResourceWhitelist: []
   namespaceResourceBlacklist:
     - { group: "", kind: ResourceQuota }
