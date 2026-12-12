@@ -1,0 +1,28 @@
+# orders-api's AppProject (service/applicationset.yaml selects tmdb-<service>).
+# Pod Identity binds IAM roles by namespace + ServiceAccount, so the namespace
+# is the service's identity boundary: the project allows only its own.
+#
+#   - source: this repo only
+#   - destination: namespace orders-api on any registered spoke, never the hub
+#   - no cluster-scoped resources: the namespace comes from the service's
+#     infra/<env>/workload stack, so Argo never creates or deletes one
+#   - quotas and limits stay with the platform
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tmdb-orders-api
+  namespace: argocd
+spec:
+  description: orders-api from terramate-db-workload-identity (service/orders-api/kustomize/<env>)
+  sourceRepos:
+    - https://github.com/ImIOImI/terramate-db-workload-identity.git
+  # One entry: "!<server>" matches every other server, so a separate
+  # { server: "!...", namespace: "*" } would allow every namespace on spokes.
+  destinations:
+    - { server: "!https://kubernetes.default.svc", namespace: orders-api }
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - { group: "", kind: ResourceQuota }
+    - { group: "", kind: LimitRange }
+  orphanedResources:
+    warn: true
