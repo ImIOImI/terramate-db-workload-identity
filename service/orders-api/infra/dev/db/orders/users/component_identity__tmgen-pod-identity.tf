@@ -15,7 +15,10 @@ resource "aws_iam_role" "pod" {
         ]
         Condition = {
           StringEquals = {
-            "aws:SourceAccount" = "222222222222"
+            "aws:SourceAccount"                         = "222222222222"
+            "aws:RequestTag/eks-cluster-name"           = "tmhs-eks-dev"
+            "aws:RequestTag/kubernetes-namespace"       = "tmdb-dev-orders-db-admin"
+            "aws:RequestTag/kubernetes-service-account" = "db-admin"
           }
         }
       },

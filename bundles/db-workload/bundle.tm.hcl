@@ -60,6 +60,8 @@ define bundle stack "workload" {
     source = "/components/service-namespace"
     inputs {
       name = bundle.input.name.value
+      # Local envs have no association; their credentials shim Secret needs the namespace first.
+      depends_on = global.accounts[bundle.environment.id].endpoint == "" ? ["aws_eks_pod_identity_association.pod"] : []
     }
   }
 
