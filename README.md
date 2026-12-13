@@ -32,9 +32,9 @@ with **no database password anywhere in the service**:
 
 ```text
 service/
-  appproject.yaml               AppProject tmdb-services: what every service may deploy, and where
   applicationset.yaml           one ApplicationSet: every service/*/kustomize/<env> -> that env's spoke
   orders-api/
+    appproject.yaml             AppProject tmdb-orders-api: only namespace orders-api, on spokes
     src/                        Go service + Dockerfile + VERSION
     kustomize/
       base/                     Deployment, Service, ServiceAccount
@@ -150,21 +150,22 @@ An unknown size fails `terramate generate` with the list of valid ones. `m`
 and up refuse `tofu destroy` until `deletion_protection` is overridden to
 `false`, and leave a `<identifier>-final` snapshot.
 
-## ArgoCD: one AppProject for every service
+## ArgoCD: one AppProject per service
 
-`service/appproject.yaml` defines `tmdb-services`, the project every
-Application from `service/applicationset.yaml` runs under. It is generic,
-not per service:
+Pod Identity binds an IAM role to a namespace + ServiceAccount, so a
+service's namespace is its identity boundary. Each service has its own
+project, `service/<service>/appproject.yaml` (`tmdb-<service>`), and the
+ApplicationSet puts `service/<service>/kustomize/<env>` in `tmdb-<service>`:
 
 | Rule | Why |
 |---|---|
 | Sources: this repo only | The project can't be used to deploy anything else |
-| Destinations: any registered spoke, any namespace, **except** the hub (`https://kubernetes.default.svc`) and `kube-*`, `argocd`, `default` | Services deploy onto spokes into their own namespaces; platform namespaces and the hub's ArgoCD are off limits |
+| Destinations: the service's own namespace on any registered spoke, never the hub (`https://kubernetes.default.svc`) | A service's manifests can't run pods as another service's or the db-admin Job's ServiceAccount, or in platform namespaces |
 | No cluster-scoped resources | Namespaces come from each service's `infra/<env>/workload` stack, so Argo never creates or deletes one; no CRDs, ClusterRoles or webhooks |
 | `ResourceQuota` / `LimitRange` denied | Capacity stays with the platform |
 
-A new service needs no project change: its `kustomize/<env>` directories are
-picked up by the ApplicationSet and land in the same project.
+A new service needs its AppProject applied to the hub by the platform; until
+then its Applications fail with a missing project and deploy nothing.
 
 ## IAM: this project is walled off from hubspoke
 
@@ -202,10 +203,10 @@ below). `components/account-bootstrap/roles.tm.hcl` is the full policy.
 ## Prerequisites
 
 - terramate-eks-hubspoke applied for the env (its spoke cluster), and this
-  repo's `service/appproject.yaml` and `service/applicationset.yaml` applied to
-  its hub's ArgoCD once
-  (`kubectl apply -f service/appproject.yaml -f service/applicationset.yaml`): the platform's
-  onboarding step.
+  repo's `service/applicationset.yaml` and each `service/<service>/appproject.yaml`
+  applied to its hub's ArgoCD
+  (`kubectl apply -f service/applicationset.yaml -f service/orders-api/appproject.yaml`):
+  the platform's onboarding step.
 - The same account ids in `config.tm.hcl` as in hubspoke's.
 - Terramate `0.17.x` (CI: `0.17.4`), OpenTofu `1.13.9`, AWS CLI.
 

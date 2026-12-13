@@ -12,7 +12,7 @@ account. The `ministack` workflow does the same on every PR.
 | 3 | `ci-bootstrap` | `infra/ci-dev/bootstrap` on the account's root key: `tmdb-state-ci-dev-…`, `tmdb-deploy`, boundary, access entry |
 | 4 | `ci-image` | build `orders-api:local` into the ci-dev k3s node; in-cluster Service `ministack/ministack` |
 | 5 | `ci-deploy` | db instance, db users, workload, **as `tmdb-deploy`** |
-| 6 | `ci-argo` | apply `service/appproject.yaml` + `service/applicationset.yaml` to the ci-hub ArgoCD at `APPSET_REVISION` (default: your branch, which must be pushed) |
+| 6 | `ci-argo` | apply `service/*/appproject.yaml` + `service/applicationset.yaml` to the ci-hub ArgoCD at `APPSET_REVISION` (default: your branch, which must be pushed) |
 | 7 | `ci-test` | `make/e2e.sh` |
 
 ## What is real here

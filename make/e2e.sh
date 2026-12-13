@@ -52,9 +52,9 @@ for _ in $(seq 1 60); do [[ $(app_state) == Synced/Healthy ]] && break; sleep 10
 }
 
 project=$(KUBECONFIG=$hub_kc kubectl -n argocd get application orders-api-ci-dev -o jsonpath='{.spec.project}' 2>/dev/null || true)
-[[ $project == tmdb-services ]] && pass "runs in AppProject tmdb-services" || fail "AppProject is '$project'"
+[[ $project == tmdb-orders-api ]] && pass "runs in its own AppProject tmdb-orders-api" || fail "AppProject is '$project'"
 
-# The project refuses destinations outside the services' own namespaces on spokes.
+# The project refuses every destination but orders-api's own namespace on spokes.
 spoke_server=$(KUBECONFIG=$hub_kc kubectl -n argocd get application orders-api-ci-dev -o jsonpath='{.spec.destination.server}' 2>/dev/null || true)
 expect_project_refuses() { # $1 = what, $2 = server, $3 = namespace
   local name="e2e-forbidden-$RANDOM" msg=""
@@ -63,7 +63,7 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata: { name: $name, namespace: argocd }
 spec:
-  project: tmdb-services
+  project: tmdb-orders-api
   source:
     repoURL: https://github.com/ImIOImI/terramate-db-workload-identity.git
     targetRevision: HEAD
@@ -81,6 +81,8 @@ YAML
 expect_project_refuses "project refuses kube-system on a spoke"   "$spoke_server" kube-system
 expect_project_refuses "project refuses the argocd namespace"     "$spoke_server" argocd
 expect_project_refuses "project refuses the hub cluster itself"   https://kubernetes.default.svc orders-api
+expect_project_refuses "project refuses the db-admin namespace"   "$spoke_server" tmdb-ci-dev-orders-db-admin
+expect_project_refuses "project refuses another service's namespace" "$spoke_server" other-service
 
 # Everything below talks to the spoke as tmdb-deploy, through its own access entry.
 export KUBECONFIG
