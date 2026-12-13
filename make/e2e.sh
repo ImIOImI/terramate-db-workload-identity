@@ -31,7 +31,7 @@ as_developer() {
 }
 
 echo "── 1. IAM wall (as tmdb-deploy)"
-expect_ok   "reads this project's state"            as_developer aws s3 ls "s3://tmdb-state-ci-dev-$ACCT/stacks/by-id/service-orders-api-infra-ci-dev-db-orders-instance/"
+expect_ok   "reads this project's state"            as_developer aws s3 ls "s3://tmdb-state-ci-dev-$ACCT/stacks/by-id/orders-api-ci-dev-db-orders-instance/"
 # Control: the object exists, so the deny below is IAM, not a missing key.
 expect_ok   "hubspoke's state exists (as the account admin)" aws s3 cp "s3://tmhs-state-ci-dev-$ACCT/stacks/by-id/ci-dev-eks-cluster/terraform.tfstate" -
 expect_deny "cannot list hubspoke's state bucket"    as_developer aws s3 ls "s3://tmhs-state-ci-dev-$ACCT/"

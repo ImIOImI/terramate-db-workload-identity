@@ -1,3 +1,3 @@
 stack {
-  id = "service-orders-api-infra-prd-db-orders-instance"
+  id = "orders-api-prd-db-orders-instance"
 }

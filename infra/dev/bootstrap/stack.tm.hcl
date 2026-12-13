@@ -1,3 +1,3 @@
 stack {
-  id = "infra-dev-bootstrap"
+  id = "dev-bootstrap"
 }

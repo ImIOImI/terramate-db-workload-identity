@@ -25,7 +25,7 @@ terraform {
       s3       = "http://localhost:4566"
       sts      = "http://localhost:4566"
     }
-    key                         = "stacks/by-id/service-orders-api-infra-ci-dev-db-orders-instance/terraform.tfstate"
+    key                         = "stacks/by-id/orders-api-ci-dev-db-orders-instance/terraform.tfstate"
     region                      = "us-east-1"
     secret_key                  = "test"
     skip_credentials_validation = true

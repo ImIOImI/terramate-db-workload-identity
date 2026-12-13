@@ -14,7 +14,7 @@ terraform {
     }
     bucket       = "tmdb-state-dev-222222222222"
     encrypt      = true
-    key          = "stacks/by-id/service-orders-api-infra-dev-db-orders-instance/terraform.tfstate"
+    key          = "stacks/by-id/orders-api-dev-db-orders-instance/terraform.tfstate"
     region       = "us-east-1"
     use_lockfile = true
   }

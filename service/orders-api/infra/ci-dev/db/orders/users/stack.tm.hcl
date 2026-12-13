@@ -1,3 +1,3 @@
 stack {
-  id = "service-orders-api-infra-ci-dev-db-orders-users"
+  id = "orders-api-ci-dev-db-orders-users"
 }

@@ -1,3 +1,3 @@
 stack {
-  id = "infra-prd-bootstrap"
+  id = "prd-bootstrap"
 }
