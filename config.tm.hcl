@@ -23,9 +23,10 @@ globals {
 
       # This project's own IAM + state, created by account-bootstrap and
       # unrelated to hubspoke's tmhs-deploy role and tmhs-state bucket.
-      state_bucket     = "${global.project_prefix}-state-${env}-${cfg.account_id}"
-      deploy_role_arn  = "arn:aws:iam::${cfg.account_id}:role/${global.project_prefix}-deploy"
-      pod_boundary_arn = "arn:aws:iam::${cfg.account_id}:policy/${global.project_prefix}-pod-boundary"
+      state_bucket          = "${global.project_prefix}-state-${env}-${cfg.account_id}"
+      deploy_role_arn       = "arn:aws:iam::${cfg.account_id}:role/${global.project_prefix}-deploy"
+      pod_boundary_arn      = "arn:aws:iam::${cfg.account_id}:policy/${global.project_prefix}-pod-boundary"
+      db_admin_boundary_arn = "arn:aws:iam::${cfg.account_id}:policy/${global.project_prefix}-db-admin-boundary"
     }
   }
 

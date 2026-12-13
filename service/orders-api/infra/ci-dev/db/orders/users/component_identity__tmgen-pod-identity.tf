@@ -30,7 +30,7 @@ resource "aws_iam_role" "pod" {
     ]
   })
   name                 = "tmdb-ci-dev-orders-db-admin"
-  permissions_boundary = "arn:aws:iam::000000000098:policy/tmdb-pod-boundary"
+  permissions_boundary = "arn:aws:iam::000000000098:policy/tmdb-db-admin-boundary"
 }
 resource "aws_iam_user_policy" "pod_shim" {
   policy = jsonencode({

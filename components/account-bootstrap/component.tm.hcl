@@ -22,4 +22,8 @@ define "component" {
     type        = string
     description = "terramate-eks-hubspoke's prefix; its state, locks and roles are explicitly denied to tmdb-deploy"
   }
+  input "project" {
+    type        = string
+    description = "Project tag value; Pod Identity associations are scoped by it"
+  }
 }

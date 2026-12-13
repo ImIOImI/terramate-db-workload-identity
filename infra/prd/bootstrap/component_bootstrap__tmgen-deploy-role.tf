@@ -41,19 +41,62 @@ resource "aws_iam_role_policy" "deploy" {
       },
       {
         Action = [
-          "eks:CreatePodIdentityAssociation",
           "eks:DescribePodIdentityAssociation",
-          "eks:UpdatePodIdentityAssociation",
-          "eks:DeletePodIdentityAssociation",
           "eks:ListPodIdentityAssociations",
-          "eks:TagResource",
+          "eks:ListTagsForResource",
         ]
         Effect = "Allow"
         Resource = [
           "arn:aws:eks:us-east-1:333333333333:cluster/tmhs-eks-prd",
           "arn:aws:eks:us-east-1:333333333333:podidentityassociation/tmhs-eks-prd/*",
         ]
-        Sid = "PodIdentity"
+        Sid = "PodIdentityRead"
+      },
+      {
+        Action = [
+          "eks:CreatePodIdentityAssociation",
+          "eks:TagResource",
+        ]
+        Condition = {
+          StringEquals = {
+            "aws:RequestTag/Project" = "terramate-db-workload-identity"
+          }
+        }
+        Effect = "Allow"
+        Resource = [
+          "arn:aws:eks:us-east-1:333333333333:cluster/tmhs-eks-prd",
+          "arn:aws:eks:us-east-1:333333333333:podidentityassociation/tmhs-eks-prd/*",
+        ]
+        Sid = "PodIdentityCreateOwn"
+      },
+      {
+        Action = [
+          "eks:UpdatePodIdentityAssociation",
+          "eks:DeletePodIdentityAssociation",
+          "eks:UntagResource",
+        ]
+        Condition = {
+          StringEquals = {
+            "aws:ResourceTag/Project" = "terramate-db-workload-identity"
+          }
+        }
+        Effect   = "Allow"
+        Resource = "arn:aws:eks:us-east-1:333333333333:podidentityassociation/tmhs-eks-prd/*"
+        Sid      = "PodIdentityChangeOwn"
+      },
+      {
+        Action = "eks:TagResource"
+        Condition = {
+          Null = {
+            "aws:ResourceTag/Project" = "false"
+          }
+          StringNotEquals = {
+            "aws:ResourceTag/Project" = "terramate-db-workload-identity"
+          }
+        }
+        Effect   = "Deny"
+        Resource = "arn:aws:eks:us-east-1:333333333333:podidentityassociation/*"
+        Sid      = "PodIdentityKeepOthersTags"
       },
       {
         Action = [
@@ -77,7 +120,10 @@ resource "aws_iam_role_policy" "deploy" {
         Action = "iam:CreateRole"
         Condition = {
           StringEquals = {
-            "iam:PermissionsBoundary" = "arn:aws:iam::333333333333:policy/tmdb-pod-boundary"
+            "iam:PermissionsBoundary" = [
+              "arn:aws:iam::333333333333:policy/tmdb-pod-boundary",
+              "arn:aws:iam::333333333333:policy/tmdb-db-admin-boundary",
+            ]
           }
         }
         Effect   = "Allow"
@@ -117,6 +163,15 @@ resource "aws_iam_role_policy" "deploy" {
         Effect   = "Deny"
         Resource = "arn:aws:iam::*:role/tmhs-*"
         Sid      = "DenyPlatformRoles"
+      },
+      {
+        Action = [
+          "sts:AssumeRole",
+          "sts:TagSession",
+        ]
+        Effect   = "Deny"
+        Resource = "arn:aws:iam::333333333333:role/tmdb-prd-*"
+        Sid      = "DenyAssumingPodRoles"
       },
       {
         Action = [
@@ -189,6 +244,29 @@ resource "aws_iam_role_policy" "deploy" {
       },
       {
         Action = [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:PutSecretValue",
+          "secretsmanager:UpdateSecret",
+          "secretsmanager:UpdateSecretVersionStage",
+          "secretsmanager:DeleteSecret",
+          "secretsmanager:RestoreSecret",
+          "secretsmanager:RotateSecret",
+          "secretsmanager:CancelRotateSecret",
+          "secretsmanager:PutResourcePolicy",
+          "secretsmanager:DeleteResourcePolicy",
+          "secretsmanager:UntagResource",
+        ]
+        Condition = {
+          StringNotLike = {
+            "aws:ResourceTag/aws:rds:primaryDBInstanceArn" = "arn:aws:rds:us-east-1:333333333333:db:tmdb-prd-*"
+          }
+        }
+        Effect   = "Deny"
+        Resource = "arn:aws:secretsmanager:us-east-1:333333333333:secret:rds!db-*"
+        Sid      = "DenyOtherRdsMasterSecrets"
+      },
+      {
+        Action = [
           "secretsmanager:GetRandomPassword",
           "kms:DescribeKey",
         ]
@@ -206,15 +284,6 @@ resource "aws_iam_policy" "pod_boundary" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid    = "ReadRdsMasterSecrets"
-        Effect = "Allow"
-        Action = "secretsmanager:GetSecretValue"
-        Resource = [
-          "arn:aws:secretsmanager:us-east-1:333333333333:secret:rds!db-*",
-          "arn:aws:secretsmanager:us-east-1:333333333333:secret:tmdb-prd-*",
-        ]
-      },
-      {
         Sid      = "FindRdsInstances"
         Effect   = "Allow"
         Action   = "rds:DescribeDBInstances"
@@ -225,6 +294,31 @@ resource "aws_iam_policy" "pod_boundary" {
         Effect   = "Allow"
         Action   = "rds-db:connect"
         Resource = "arn:aws:rds-db:us-east-1:333333333333:dbuser:*/*"
+      },
+    ]
+  })
+}
+resource "aws_iam_policy" "db_admin_boundary" {
+  name = "tmdb-db-admin-boundary"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadRdsManagedMasterSecrets"
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = "arn:aws:secretsmanager:us-east-1:333333333333:secret:rds!db-*"
+        Condition = {
+          StringLike = {
+            "aws:ResourceTag/aws:rds:primaryDBInstanceArn" = "arn:aws:rds:us-east-1:333333333333:db:tmdb-prd-*"
+          }
+        }
+      },
+      {
+        Sid      = "ReadProjectSecrets"
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = "arn:aws:secretsmanager:us-east-1:333333333333:secret:tmdb-prd-*"
       },
     ]
   })
