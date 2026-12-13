@@ -125,6 +125,31 @@ sequenceDiagram
 - The DB security group admits 5432 only from the spoke's cluster security
   group (hubspoke's nodes, and so their pods, carry it).
 
+## Stack ids
+
+Outputs-sharing needs the producer's stack id as `from_stack_id`, and a bundle
+can neither set a stack's id nor read a sibling's
+([terramate#2366](https://github.com/terramate-io/terramate/issues/2366),
+[#2282](https://github.com/terramate-io/terramate/issues/2282)). So ids are
+derived from stack paths and written into each `stack.tm.hcl` **before**
+`terramate generate` (which mints a UUID only when that file is absent):
+
+| Stack path | Id |
+|---|---|
+| `/infra/dev/bootstrap` | `dev-bootstrap` |
+| `/service/orders-api/infra/dev/db/orders/instance` | `orders-api-dev-db-orders-instance` |
+| `/service/orders-api/infra/dev/workload` | `orders-api-dev-workload` |
+
+The rule is `ID_RULES` in `make/stack-ids.conf`; `make/stack-ids.sh` (derive the
+stack list from the scaffolds and bundles) and `make/create-stacks.sh`
+(`make stacks`, `make check-ids`) are shared verbatim with
+[terramate-eks-hubspoke](https://github.com/ImIOImI/terramate-eks-hubspoke).
+The bundles rebuild the same string inline for `from_stack_id`;
+`make check-ids` (in `make check`, run by CI) fails if a stack id drifts or a
+generated `from_stack_id` names no stack. The state key is
+`stacks/by-id/<id>/terraform.tfstate`, so changing an id after an apply means
+migrating that state.
+
 ## Database sizes
 
 `postgres-db` takes a t-shirt `size` (default `s`). The presets are defined
@@ -238,6 +263,7 @@ and `tofu init -migrate-state` in each bootstrap dir. Attach the
 ### 2. Everything else (as tmdb-deploy)
 
 ```bash
+make stacks          # seed derived stack ids; no-op on a clean clone
 make generate        # no-op on a clean clone; run after editing scaffolds/bundles
 make deploy ENV=dev  # db instance -> db users -> workload; init+apply per stack
 ```

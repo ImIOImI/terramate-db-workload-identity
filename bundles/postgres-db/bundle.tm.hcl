@@ -50,8 +50,9 @@ define "bundle" {
   }
 }
 
-# Stack ids are their paths with "/" -> "-" (make/seed-ids.sh), so the
-# from_stack_id values below and in db-workload are derived, not wired.
+# Stack ids are derived from paths (make/stack-ids.conf, seeded by
+# `make stacks`), so the from_stack_id values below and in db-workload are
+# derived, not wired: service/<svc>/infra/<env>/db/<db>/instance -> <svc>-<env>-db-<db>-instance.
 
 define bundle stack "instance" {
   metadata {
@@ -122,7 +123,7 @@ define bundle stack "users" {
       identifier        = "${global.project_prefix}-${bundle.environment.id}-${bundle.input.name.value}"
       region            = global.accounts[bundle.environment.id].region
       iam_users         = bundle.input.iam_users.value
-      instance_stack_id = "service-${bundle.input.service.value}-infra-${bundle.environment.id}-db-${bundle.input.name.value}-instance"
+      instance_stack_id = "${bundle.input.service.value}-${bundle.environment.id}-db-${bundle.input.name.value}-instance"
       image             = bundle.input.admin_image.value
       local_aws_config  = global.accounts[bundle.environment.id].endpoint != ""
     }

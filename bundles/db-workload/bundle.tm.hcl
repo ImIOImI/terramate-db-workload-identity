@@ -34,8 +34,9 @@ define "bundle" {
   }
 }
 
-# The stack id is its path with "/" -> "-" (make/seed-ids.sh), which is how
-# from_stack_id below finds the database's instance stack.
+# Stack ids are derived from paths (make/stack-ids.conf, seeded by
+# `make stacks`), which is how from_stack_id below finds the database's
+# instance stack: service/<svc>/infra/<env>/db/<db>/instance -> <svc>-<env>-db-<db>-instance.
 define bundle stack "workload" {
   metadata {
     path        = "/service/${bundle.input.name.value}/infra/${bundle.environment.id}/workload"
@@ -52,7 +53,7 @@ define bundle stack "workload" {
   component "db" {
     source = "/components/db-connection"
     inputs {
-      instance_stack_id = "service-${bundle.input.name.value}-infra-${bundle.environment.id}-db-${bundle.input.database.value}-instance"
+      instance_stack_id = "${bundle.input.name.value}-${bundle.environment.id}-db-${bundle.input.database.value}-instance"
     }
   }
 

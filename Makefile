@@ -1,13 +1,16 @@
-.PHONY: generate check validate fmt test deploy ci ci-up ci-spoke ci-bootstrap ci-image ci-deploy ci-argo ci-test ci-down
+.PHONY: stacks check-ids generate check validate fmt test deploy ci ci-up ci-spoke ci-bootstrap ci-image ci-deploy ci-argo ci-test ci-down
 
-generate: ## generate stacks, pin derived stack ids, materialise sharing variables
+stacks: ## seed each stack.tm.hcl with its derived id (run before first generate)
+	./make/create-stacks.sh
+
+check-ids: ## fail if a stack id drifted from its derived value or a from_stack_id dangles
+	./make/create-stacks.sh --check
+
+generate: ## two passes: stacks + sharing inputs, then the sharing .tf they need
 	terramate generate
-	./make/seed-ids.sh
 	terramate generate
 
-check: ## CI: generated code and stack ids are up to date
-	terramate generate
-	./make/seed-ids.sh --check
+check: check-ids generate ## CI: stack ids and generated code are up to date
 	git diff --exit-code
 
 validate: ## offline tofu validate + tofu test (mocked providers) of every stack
